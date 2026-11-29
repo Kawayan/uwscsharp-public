@@ -106,16 +106,10 @@ internal static class PublicInputCleanupVerification
                 "公開モードの登録");
             Require(!play.IsEnabled && !record.IsEnabled && retry.IsEnabled,
                 "未回収中の開始制限");
-            nint owner = new WindowInteropHelper(window).Handle;
             bool exitDialogDeclined = false;
             if (verifyExitDialog)
             {
-                var observer = Task.Run(() =>
-                    ConfirmationDialogVerification.ChooseAsync(owner,
-                        MessageBoxResult.No, "未回収所有者: 1。",
-                        MessageBoxResult.No));
-                window.Close();
-                await observer;
+                await ChooseExitAsync(MessageBoxResult.No);
                 Require(window.IsVisible && cleanup!.PendingCount == 1
                     && hooks[0].IsRegistered && hooks[0].Stops == 2
                     && !play.IsEnabled && !record.IsEnabled && retry.IsEnabled,
@@ -140,7 +134,9 @@ internal static class PublicInputCleanupVerification
             hooks[0].FinishRecovery = finishRecovery;
             try
             {
-                retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitAsync(() => retry.IsEnabled,
+                    () => retry.RaiseEvent(new RoutedEventArgs(
+                        Button.ClickEvent)));
                 await hooks[0].RecoveryEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 Require(!await sender.RequestOpenAsync(null, request)
                     && editor.Text == "PRINT 123" && discards == 0,
@@ -178,12 +174,7 @@ internal static class PublicInputCleanupVerification
                     "終了確認用に未回収所有者を再度残す");
                 editor.Text = "PRINT 456";
                 int priorDiscards = discards;
-                var observer = Task.Run(() =>
-                    ConfirmationDialogVerification.ChooseAsync(owner,
-                        MessageBoxResult.Yes, "未回収所有者: 1。",
-                        MessageBoxResult.No));
-                window.Close();
-                await observer;
+                await ChooseExitAsync(MessageBoxResult.Yes);
                 Require(closed && discards == priorDiscards + 1
                     && cleanup.PendingCount == 1 && hooks[2].IsRegistered
                     && hooks[2].Stops == 2,
@@ -227,10 +218,26 @@ internal static class PublicInputCleanupVerification
             }
         }
 
+        async Task ChooseExitAsync(MessageBoxResult choice)
+        {
+            Button retry = FindButton("InputCleanupButton");
+            nint owner = new WindowInteropHelper(window).Handle;
+            Task observer = Task.CompletedTask;
+            await WaitAsync(() => retry.IsEnabled, () =>
+            {
+                observer = Task.Run(() =>
+                    ConfirmationDialogVerification.ChooseAsync(owner, choice,
+                        "未回収所有者: 1。", MessageBoxResult.No));
+                window.Close();
+            });
+            await observer;
+        }
+
         Button FindButton(string name) => (Button)window.FindName(name);
     }
 
-    private static async Task WaitAsync(Func<bool> condition)
+    private static async Task WaitAsync(Func<bool> condition,
+        Action? whenReady = null)
     {
         var watch = Stopwatch.StartNew();
         while (!condition())
@@ -241,6 +248,9 @@ internal static class PublicInputCleanupVerification
             }
             await Task.Delay(10);
         }
+
+        // 照会タイマーが割り込む前に、同じ画面スレッドで操作します。
+        whenReady?.Invoke();
     }
 
     private sealed class Hook(SelectiveInputDevices devices, int failures) : ISelectiveInputHookSession
