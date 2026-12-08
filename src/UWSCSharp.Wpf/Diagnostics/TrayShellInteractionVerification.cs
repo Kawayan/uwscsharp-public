@@ -181,48 +181,86 @@ internal sealed partial class TrayIcon
 {
     internal async Task<Point> PrepareShellIconInputAsync(Action<string> trace)
     {
-        Point point = GetShellIconPhysicalCenter();
-        PointerSample sample = await Task.Run(() => ReadShellSample(point, point));
-        trace($"shell-target={JsonSerializer.Serialize(sample.AtIcon)},point={point.X},{point.Y}");
-        if (MatchesVisibleIcon(sample))
-        {
-            TraceVisibleIcon();
-            return point;
-        }
-
-        VerificationAssert.Require(sample.AtIcon.IsChevron,
-            "観測済みの非表示アイコン表示ボタンを識別する");
-        await TrayShellInput.ClickAsync(point);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try
+        bool overflowOpened = false;
+        while (true)
         {
-            do
+            Point point = GetShellIconPhysicalCenter();
+            (PointerHit hit, PointerHit? target) = await Task.Run(() => ReadShellIconTarget(point));
+            if (target is not null)
+            {
+                trace($"shell-target={JsonSerializer.Serialize(target)},"
+                    + $"hit={JsonSerializer.Serialize(hit)},point={point.X},{point.Y}");
+                if (!target.IsChevron)
+                {
+                    return point;
+                }
+                if (!overflowOpened && !deadline.IsCancellationRequested)
+                {
+                    await TrayShellInput.ClickAsync(point);
+                    overflowOpened = true;
+                }
+            }
+
+            try
             {
                 await Task.Delay(50, deadline.Token);
-                point = GetShellIconPhysicalCenter();
-                sample = await Task.Run(() => ReadShellSample(point, point));
             }
-            while (!MatchesVisibleIcon(sample));
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                trace($"icon-not-confirmed={JsonSerializer.Serialize(hit)},point={point.X},{point.Y}");
+                throw;
+            }
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
-        {
-            trace($"icon-not-confirmed={JsonSerializer.Serialize(sample)}");
-            throw;
-        }
-
-        TraceVisibleIcon();
-        return point;
-
-        void TraceVisibleIcon() =>
-            trace($"visible-icon={JsonSerializer.Serialize(sample.NamedMatches[0])},"
-                + $"hit={JsonSerializer.Serialize(sample.AtIcon)},point={point.X},{point.Y}");
     }
 
-    private static bool MatchesVisibleIcon(PointerSample sample) =>
-        !sample.AtIcon.IsChevron && sample.NamedCount == 1
-        && sample.NamedMatches is
-            [{ Offscreen: false, Id: "NotifyItemIcon", ClassName: "SystemTray.NormalButton" } icon]
-        && icon.Contains(sample.IconX, sample.IconY);
+    private (PointerHit Hit, PointerHit? Target) ReadShellIconTarget(Point point)
+    {
+        var elements = new List<IUiaElement>();
+        var automation = (IUiaAutomation)new UiaComObject();
+        IUiaTreeWalker? walker = null;
+        try
+        {
+            var position = new Native.Point { X = checked((int)point.X), Y = checked((int)point.Y) };
+            IUiaElement element = automation.ElementFromPoint(position);
+            elements.Add(element);
+            PointerHit hit = ReadPointerHit(element);
+            PointerHit current = hit;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                if (current.Contains(position.X, position.Y)
+                    && (current.IsChevron || current is
+                        { Offscreen: false, Id: "NotifyItemIcon", ClassName: "SystemTray.NormalButton" }
+                        && current.Name == notification.Text))
+                {
+                    return (hit, current);
+                }
+
+                // アイコンの描画要素が返る場合は、同じ座標を含む親のボタンを確認します。
+                walker ??= automation.RawViewWalker();
+                if (walker.Parent(element) is not { } parent)
+                {
+                    break;
+                }
+                elements.Add(parent);
+                element = parent;
+                current = ReadPointerHit(parent);
+            }
+            return (hit, null);
+        }
+        finally
+        {
+            for (int index = elements.Count - 1; index >= 0; index--)
+            {
+                Marshal.ReleaseComObject(elements[index]);
+            }
+            if (walker is not null)
+            {
+                Marshal.ReleaseComObject(walker);
+            }
+            Marshal.ReleaseComObject(automation);
+        }
+    }
 
     internal void RecordShellInputEvents(Action<string> trace)
     {

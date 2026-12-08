@@ -16,6 +16,46 @@ internal static class DiagnosticInputTarget
             (uint)Environment.ProcessId, window);
     }
 
+    internal static async Task PrepareKeyboardAsync(Window window, UIElement editor)
+    {
+        nint expected = new WindowInteropHelper(window).Handle;
+        try
+        {
+            await PrepareAsync(expected, (uint)Environment.ProcessId, window);
+            var elapsed = Stopwatch.StartNew();
+            do
+            {
+                if (Native.GetForegroundWindow() == expected
+                    && window.WindowState != WindowState.Minimized)
+                {
+                    editor.Focus();
+                    if (editor.IsKeyboardFocused && Native.GetForegroundWindow() == expected)
+                    {
+                        return;
+                    }
+                }
+                await Task.Delay(25);
+            }
+            while (elapsed.Elapsed < TimeSpan.FromSeconds(5));
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new InvalidOperationException(DescribeTarget(), error);
+        }
+
+        throw new InvalidOperationException(DescribeTarget());
+
+        string DescribeTarget()
+        {
+            nint foreground = Native.GetForegroundWindow();
+            Native.GetWindowThreadProcessId(foreground, out uint foregroundProcess);
+            return $"検証用のキー入力先を確保できません: expected={expected}, foreground={foreground},"
+                + $" foreground_pid={foregroundProcess}, editor_visible={editor.IsVisible},"
+                + $" editor_focused={editor.IsKeyboardFocused},"
+                + $" window_state={window.WindowState}";
+        }
+    }
+
     internal static async Task PrepareAsync(
         nint expected, uint process, Window? window = null)
     {

@@ -63,9 +63,9 @@ internal static partial class RecordingOsVerification
     {
         await using var screen = new Screen(context);
         nint window = new WindowInteropHelper(screen.Window).Handle;
-        Require(screen.Window.Activate() && Native.GetForegroundWindow() == window,
-            "Sandbox内の所有画面への入力先限定");
-        screen.Editor.Focus();
+        screen.Window.EditorPanel.IsExpanded = true;
+        screen.Window.UpdateLayout();
+        await DiagnosticInputTarget.PrepareKeyboardAsync(screen.Window, screen.Editor);
         int delivered = 0;
         HwndSource.FromHwnd(window).AddHook((nint target, int message, nint key,
             nint data, ref bool handled) =>
@@ -78,15 +78,16 @@ internal static partial class RecordingOsVerification
         });
         screen.Record();
         await screen.WaitRecordingAsync();
+        RequireInputTarget();
         try
         {
             await SendKeyAsync(134);
             context.Observations["seed_callback_count"] = context.Hooks.KeyCount(134);
             context.Observations["seed_delivered"] = delivered;
             await WaitAsync(() => delivered >= 1);
-            Require(Native.GetForegroundWindow() == window, "記録開始後の入力先保持");
             await WaitAsync(() => context.Hooks.KeyCount(134) >= 2);
             int pulses = screen.Pulses;
+            RequireInputTarget();
             Task trigger = SendKeyAsync(135);
             await context.Hooks.CallbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var elapsed = Stopwatch.StartNew();
@@ -119,6 +120,7 @@ internal static partial class RecordingOsVerification
                 for (int attempt = 1; attempt < 12; attempt++)
                 {
                     int completed = context.Hooks.CallbackCompletions;
+                    RequireInputTarget();
                     await SendKeyAsync(135);
                     var deadline = Stopwatch.StartNew();
                     while (context.Hooks.CallbackCompletions == completed
@@ -132,6 +134,7 @@ internal static partial class RecordingOsVerification
                     }
                 }
                 int before = delivered;
+                RequireInputTarget();
                 await SendKeyAsync(133);
                 await WaitAsync(() => delivered > before);
                 context.Observations["post_timeout_callback_count"] = context.Hooks.KeyCount(133);
@@ -163,6 +166,7 @@ internal static partial class RecordingOsVerification
             int count = context.Hooks.KeyCount(133);
             screen.Record();
             await screen.WaitRecordingAsync();
+            RequireInputTarget();
             await SendKeyAsync(133);
             await WaitAsync(() => context.Hooks.KeyCount(133) >= count + 2);
             screen.Stop();
@@ -176,6 +180,14 @@ internal static partial class RecordingOsVerification
             context.Hooks.AllowCallback.Set();
             // DOWNだけが処理された場合も、検証用キーを押下状態で残しません。
             SendInput(3, [new TestInput(133, 2), new TestInput(134, 2), new TestInput(135, 2)], 40);
+        }
+
+        void RequireInputTarget()
+        {
+            nint foreground = Native.GetForegroundWindow();
+            Require(foreground == window && screen.Editor.IsKeyboardFocused,
+                $"Sandbox内の所有画面への入力先限定: expected={window}, foreground={foreground},"
+                + $" editor_focused={screen.Editor.IsKeyboardFocused}");
         }
     }
 
