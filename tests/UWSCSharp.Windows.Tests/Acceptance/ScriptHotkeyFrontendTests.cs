@@ -26,6 +26,7 @@ public sealed class ScriptHotkeyFrontendTests
         Exception? primary = null;
         int key = modifierOnly ? 0 : 0x7A;
         ushort[] pressed = modifierOnly ? [0xA2, 0xA0] : [0xA2, 0xA0, 0x7A];
+        ushort[] stopShortcut = stopWithApplicationHotkey ? [0xA4, 0x79] : []; // 左 Alt + F10
         try
         {
             string ready = Path.Combine(directory, "ready.txt");
@@ -76,8 +77,14 @@ public sealed class ScriptHotkeyFrontendTests
                     Send(value, true);
                 }
 
-                Send(0x79, false);
-                Send(0x79, true);
+                foreach (ushort value in stopShortcut)
+                {
+                    Send(value, false);
+                }
+                foreach (ushort value in stopShortcut.Reverse())
+                {
+                    Send(value, true);
+                }
             }
 
             uint exit = await process.WaitForExitAsync(timeout.Token);
@@ -95,7 +102,7 @@ public sealed class ScriptHotkeyFrontendTests
         finally
         {
             List<Exception> cleanupErrors = [];
-            foreach (ushort value in pressed.Append((ushort)0x79).Reverse())
+            foreach (ushort value in pressed.Concat(stopShortcut).Reverse())
             {
                 try
                 {
