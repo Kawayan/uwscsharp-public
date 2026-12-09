@@ -91,9 +91,9 @@ public partial class MainWindow
     private sealed class WindowHotkeyBackend(nint window) : IHotkeyBackend
     {
         public bool Register(int id, uint modifiers, int key) =>
-            RegisterHotKey(window, id, modifiers, (uint)key);
+            Native.RegisterHotKey(window, id, modifiers, (uint)key);
 
-        public bool Unregister(int id) => UnregisterHotKey(window, id)
+        public bool Unregister(int id) => Native.UnregisterHotKey(window, id)
             || Marshal.GetLastWin32Error() == 1419;
     }
 
@@ -198,11 +198,4 @@ public partial class MainWindow
 
         return 0;
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool RegisterHotKey(nint hwnd,
-        int id, uint modifiers, uint key);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(nint hwnd, int id);
 }

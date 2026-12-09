@@ -109,4 +109,37 @@
 - 対象外としたもの:
   - 引数の構造体が違うもの: `SendInput`（3か所）、`GetWindowRect`（3か所）、`GetPhysicalCursorPos` と `WindowFromPoint`（`TrayShellInteractionVerification`）。それぞれ独自の構造体で定義しており、`Native` の構造体へ移すと構造体のレイアウトを照合し直す必要があるため、今回は残しました。
   - `Native` クラスにまだ宣言がないもの: `RegisterHotKey` / `UnregisterHotKey`（`MainWindow.Hotkeys.cs`、`SchedulerWorkerPlaybackHost.cs`、`ScriptHotkeyVerification.cs`、`StopOptionsVerification.cs`）、`GetDpiForWindow` など。`Native` への追加は、引数の型（`key` が `int` か `uint` か）を揃える判断が必要なため、別の作業にします。
-- 確認: ソリューション全体のビルド（エラー・警告なし）、ヘッドレステスト（`scripts/test-headless.ps1`: Core 2385件、IO 290件、Windows 2698件）と `RecordingUiRuntimeTests`（Sandbox 専用を除く3件）すべて成功。変更した検証コードの多くは Sandbox 専用なので、Sandbox 内での実行は確認していません。
+- 実装時の確認: ソリューション全体のビルド（エラー・警告なし）、ヘッドレステスト（`scripts/test-headless.ps1`: Core 2385件、IO 290件、Windows 2698件）と `RecordingUiRuntimeTests`（Sandbox 専用を除く3件）すべて成功。
+
+#### Windows Sandbox での追加検証（2026-12-09）
+
+- `main` の `643a725` を .NET SDK 11.0.100 で Release ビルドし、Windows Sandbox（Windows 11 ビルド 26100）の対話セッションでフェーズ3に関連する受け入れテストを実行しました。再実行を含め、対象18件すべての成功を確認しました。
+- 対象は記録のクリップボードとコールバックのタイムアウト、停止設定、ウィンドウ位置と設定、ログ設定、Explorer と OLE のドラッグ＆ドロップ、通知領域、ランチとスクリプトのホットキー、スケジューラワーカーとホットキー復元です。通常ファイルの Explorer ドロップは2回とも成功しました。
+- 一括実行は15件成功、3件失敗でした。ログ設定はゲストに CLI を配置し、再実行で成功しました。通知領域は非表示アイコン表示ボタンの識別で止まり、別のゲストでの再実行では成功しました。フェーズ3の差分だけを戻した比較ビルドでも通知領域テストは成功しました。
+- 記録コールバックは最初に GUI 検証用の初期化ファイルが不足し、配備後の再実行では入力先が前面にあることを確認できずに止まりました。初期化済みの新しいゲストで単独実行し、タイムアウト後の再開と停止の再試行の両方が成功しました。
+
+#### CLI と GUI 初期化を済ませた Windows Sandbox での一括検証（2026-12-09）
+
+- `main` の `3a79568` を Release ビルドし、新しい Windows Sandbox（Windows 11 ビルド 26100）に CLI を配置しました。対話セッションで GUI 検証用の初期化が成功したことを確認し、前回と同じ18件を1回のテスト実行にまとめました。**16件成功、2件失敗、未実行0件**でした。通知領域とログ設定はこの一括実行で成功しました。
+- `RecordingCallbackTimeout` は、警告後の再開と停止の再試行の両ケースで、検証用ウィンドウが前面にあることを確認できず、キー入力前に失敗しました。
+- `SchedulerHotkeyRestoreTests.ActualParentHotkeyConflictPreservesFailureAndUnrecoveredSlot` は、親プロセスのホットキー登録後に、キー入力先として所有するウィンドウが前面にあることを確認できず、`guest-owned-focus-established-before-key-input` で失敗しました。
+
+#### Windows Sandbox のバックグラウンドモードでの一括検証（2026-12-09）
+
+- `main` の `3a79568` の Release 成果物を、新しいゲストに CLI とともに配備しました。調査用リポジトリの既存ランナーを `--phases background` で実行し、GUI 初期化の成功後に、前回と同じ18件を VSTest で一括実行しました。**15件成功、3件失敗、未実行0件**でした。ログ設定は成功しました。
+- ホスト側の Sandbox ウィンドウは、実行中の全503サンプルで背面かつ非最小化でした。ホストの最終入力時刻はサンプル間で44回変化しました。
+- `RecordingCallbackTimeout` と `SchedulerHotkeyRestoreTests.ActualParentHotkeyConflictPreservesFailureAndUnrecoveredSlot` は今回も、ゲスト内の検証用ウィンドウが前面にあることを確認できず、キー入力前に失敗しました。`TrayShellInteractionTests.GuestMouseUsesExplorerIconAndDismissesOutsideTheMenu` は、Explorer の非表示アイコン表示ボタンの識別で失敗しました。
+
+#### GUI 検証の修正と再実行（2026-12-09）
+
+- 記録コールバックとスケジューラのホットキー復元では、既存の Sandbox 入力先準備を使い、所有ウィンドウの前面化と編集欄のキーボードフォーカスを確認してからキーを送るようにしました。期限内に確保できなければ、対象と実際の前面ウィンドウのハンドル、プロセス ID、編集欄の状態を記録します。
+- 通知領域の検証は、Explorer が座標直下の画像要素を返したときも親要素をたどり、同じ座標を含む対象アイコンまたは非表示アイコン表示ボタンを確認してからクリックするようにしました。
+- 修正後の最初のバックグラウンド一括実行は17件成功、1件失敗でした。通知領域とホットキー復元は成功しました。記録コールバックは検証ウィンドウが前面にあっても編集欄が折りたたまれており、フォーカスを取得できなかったため、入力先の準備前に編集欄を開くようにしました。
+- 再ビルドは警告・エラーなしでした。CLI の配置と GUI 初期化を済ませた新しいゲストで、同じ18件を一括再実行し、**18件成功、失敗・未実行0件**を確認しました。ホスト側の Sandbox ウィンドウは全598サンプルで背面かつ非最小化でした。この実行では、ホストの最終入力時刻に変化はありませんでした。
+
+#### ホットキーと DPI の Win32 API 宣言の集約（2026-12-09）
+
+- フェーズ3で別作業にした `RegisterHotKey`、`UnregisterHotKey`、`GetDpiForWindow` を `Native` に追加し、製品と診断コードの呼び出しを集約しました。仮想キーの型は Win32 の `UINT` に合わせて `uint` に統一しました。登録・解除では Win32 のエラーを取得できるようにし、解除時に未登録を許容する既存の判定を維持しました。
+- Release のソリューションビルドは警告・エラーなしでした。ヘッドレステストは Core 2385件、IO 290件、Windows 2699件がすべて成功しました。
+- フェーズ3の18件にホットキー、バルーン、停止フォームのテストを加え、バックグラウンドモードで47件を実行しました。最初の実行は45件成功、2件失敗でした。集約前の `75581ef` でも、ホットキーのフロントエンドテスト6件のうち同じ2件が WPF の終了待ちでタイムアウトしました。該当テストは F10 単独を送っていたため、既定の停止操作である Alt+F10 を送るように直しました。
+- 修正後に同じ47件を新しい Sandbox で一括再実行し、**47件成功、失敗・未実行0件**を確認しました。ホスト側の Sandbox ウィンドウは全870サンプルで背面かつ非最小化でした。この実行ではホストの最終入力時刻に変化はありませんでした。

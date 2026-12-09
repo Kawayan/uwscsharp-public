@@ -144,7 +144,7 @@ internal sealed partial class TrayIcon
             {
                 IUiaElement element = elements.GetElement(index);
                 owned.Add(element);
-                matches.Add(Read(element));
+                matches.Add(ReadPointerHit(element));
             }
 
             return new PointerSample(checked((int)icon.X), checked((int)icon.Y),
@@ -156,7 +156,7 @@ internal sealed partial class TrayIcon
             {
                 IUiaElement element = automation.ElementFromPoint(new Native.Point { X = x, Y = y });
                 owned.Add(element);
-                return Read(element);
+                return ReadPointerHit(element);
             }
         }
         finally
@@ -166,18 +166,18 @@ internal sealed partial class TrayIcon
                 Marshal.ReleaseComObject(value);
             }
         }
+    }
 
-        static PointerHit Read(IUiaElement element)
-        {
-            object? raw = element.Property(30001);
-            double[] bounds = raw is Array array && array.Length == 4
-                ? [.. Enumerable.Range(0, 4).Select(index => Convert.ToDouble(array.GetValue(index)))]
-                : [];
-            return new PointerHit((string?)element.Property(30005) ?? "",
-                (string?)element.Property(30011) ?? "",
-                (string?)element.Property(30012) ?? "",
-                (bool)element.Property(30022)!, bounds);
-        }
+    private static PointerHit ReadPointerHit(IUiaElement element)
+    {
+        object? raw = element.Property(30001);
+        double[] bounds = raw is Array array && array.Length == 4
+            ? [.. Enumerable.Range(0, 4).Select(index => Convert.ToDouble(array.GetValue(index)))]
+            : [];
+        return new PointerHit((string?)element.Property(30005) ?? "",
+            (string?)element.Property(30011) ?? "",
+            (string?)element.Property(30012) ?? "",
+            (bool)element.Property(30022)!, bounds);
     }
 
     internal sealed record PointerSample(int IconX, int IconY, int PointerX, int PointerY,

@@ -117,8 +117,7 @@ internal static class SchedulerHotkeyRestoreVerification
             await WaitForRuntimeHost(() => File.Exists(Path.Combine(directory, "worker.ready")));
             main.EditorPanel.IsExpanded = true;
             main.UpdateLayout();
-            main.Activate();
-            main.Editor.Focus();
+            await DiagnosticInputTarget.PrepareKeyboardAsync(main, main.Editor);
             Require(UWSCSharp.Windows.Native.GetForegroundWindow() == target && main.Editor.IsKeyboardFocused
                 && main.WindowState != WindowState.Minimized, "guest-owned-focus-established-before-key-input");
             File.WriteAllText(Path.Combine(directory, "worker.go"), "go");

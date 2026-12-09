@@ -52,6 +52,15 @@ internal static partial class Native
     [DllImport("user32.dll")]
     internal static extern nint SetFocus(nint window);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool UnregisterHotKey(nint window, int id);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetDpiForWindow(nint window);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
 

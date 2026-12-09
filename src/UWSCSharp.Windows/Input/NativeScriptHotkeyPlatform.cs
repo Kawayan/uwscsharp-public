@@ -9,7 +9,7 @@ namespace UWSCSharp.Windows;
 /// ウィンドウを作らず、所有スレッドでWM_HOTKEYを受信します。
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed partial class NativeScriptHotkeyPlatform : IScriptHotkeyPlatform
+internal sealed class NativeScriptHotkeyPlatform : IScriptHotkeyPlatform
 {
     private const uint HotkeyMessage = 0x0312;
     private readonly NativeModifierHotkeys modifiers;
@@ -36,10 +36,10 @@ internal sealed partial class NativeScriptHotkeyPlatform : IScriptHotkeyPlatform
 
     public bool Register(int id, ScriptHotkey key) =>
         key.VirtualKey == 0 ? modifiers.Register(id, key.Modifiers)
-            : RegisterHotKey(0, id, (uint)key.Modifiers, (uint)key.VirtualKey);
+            : Native.RegisterHotKey(0, id, (uint)key.Modifiers, (uint)key.VirtualKey);
 
     public bool Unregister(int id) => modifiers.Contains(id)
-        ? modifiers.Unregister(id) : UnregisterHotKey(0, id);
+        ? modifiers.Unregister(id) : Native.UnregisterHotKey(0, id);
 
     public void Shutdown() => modifiers.Shutdown();
 

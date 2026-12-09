@@ -331,7 +331,7 @@ internal sealed partial class NativeDialogService : IAsyncDisposable
                     0x80c80000, x ?? work.Left, y ?? work.Top, 100, 100,
                     parent, 0, service.instance, GCHandle.ToIntPtr(self));
                 Check(handle != 0);
-                uint dpi = GetDpiForWindow(handle);
+                uint dpi = Native.GetDpiForWindow(handle);
                 int Scale(int value) => ScaleAtDpi(value, dpi);
                 int height = FontHeightAtDpi(appearance, dpi);
                 int workWidth = work.Right - work.Left;

@@ -51,7 +51,7 @@ internal static class SchedulerFontVerification
                 "予約ダイアログの所有プロセス内で書体を取得できません: " + title);
         }
 
-        uint dpi = GetDpiForWindow(window);
+        uint dpi = Native.GetDpiForWindow(window);
         int expectedHeight = -(int)Math.Ceiling(points * dpi / 72d);
         if (dpi == 0 || actual.FaceName != family
             || actual.Height != expectedHeight)
@@ -128,9 +128,6 @@ internal static class SchedulerFontVerification
 
     [DllImport("user32.dll")]
     private static extern nint GetDlgItem(nint window, int id);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
 
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetObjectW(
