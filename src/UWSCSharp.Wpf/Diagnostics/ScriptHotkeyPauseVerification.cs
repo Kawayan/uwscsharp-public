@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using UWSCSharp.Core;
 using UWSCSharp.Windows;
+using static UWSCSharp.Windows.NativeInputSender;
 
 namespace UWSCSharp.Wpf;
 
@@ -35,18 +36,18 @@ internal static class ScriptHotkeyPauseVerification
                     throw new InvalidOperationException("検証画面を入力先にできません。");
                 }
 
-                await SendPauseProbeAsync([new(164, 0), new(120, 0),
-                    new(120, 2), new(164, 2)]);
+                await SendPauseProbeAsync([CreateKeyboardInput(164, 0), CreateKeyboardInput(120, 0),
+                    CreateKeyboardInput(120, 2), CreateKeyboardInput(164, 2)]);
                 await WaitAsync(() => playback.IsPaused);
-                List<PauseProbeInput> inputs = [new(162, 0), new(160, 0)];
+                List<Native.Input> inputs = [CreateKeyboardInput(162, 0), CreateKeyboardInput(160, 0)];
                 if (key != 0)
                 {
-                    inputs.Add(new((ushort)key, 0));
-                    inputs.Add(new((ushort)key, 2));
+                    inputs.Add(CreateKeyboardInput((ushort)key, 0));
+                    inputs.Add(CreateKeyboardInput((ushort)key, 2));
                 }
 
-                inputs.Add(new(160, 2));
-                inputs.Add(new(162, 2));
+                inputs.Add(CreateKeyboardInput(160, 2));
+                inputs.Add(CreateKeyboardInput(162, 2));
                 await SendPauseProbeAsync([.. inputs]);
                 await Task.Delay(300);
                 if (run.IsCompleted || !playback.IsPaused
@@ -55,8 +56,8 @@ internal static class ScriptHotkeyPauseVerification
                     throw new InvalidOperationException("一時停止中に通知が配送されました。");
                 }
 
-                await SendPauseProbeAsync([new(164, 0), new(120, 0),
-                    new(120, 2), new(164, 2)]);
+                await SendPauseProbeAsync([CreateKeyboardInput(164, 0), CreateKeyboardInput(120, 0),
+                    CreateKeyboardInput(120, 2), CreateKeyboardInput(164, 2)]);
                 int exit = await run.WaitAsync(TimeSpan.FromSeconds(10));
                 if (exit != 7 || !playback.Output.Contains("pause-hotkey-delivered", StringComparison.Ordinal))
                 {
@@ -70,8 +71,8 @@ internal static class ScriptHotkeyPauseVerification
                 // 途中失敗でも注入したキーを解放し、実行の取消と回収を行います。
                 try
                 {
-                    await SendPauseProbeAsync([new(120, 2), new(122, 2),
-                        new(160, 2), new(162, 2), new(164, 2)]);
+                    await SendPauseProbeAsync([CreateKeyboardInput(120, 2), CreateKeyboardInput(122, 2),
+                        CreateKeyboardInput(160, 2), CreateKeyboardInput(162, 2), CreateKeyboardInput(164, 2)]);
                 }
                 finally
                 {
@@ -98,30 +99,11 @@ internal static class ScriptHotkeyPauseVerification
         return [.. checks];
     }
 
-    private static Task SendPauseProbeAsync(PauseProbeInput[] inputs) => Task.Run(() =>
+    private static Task SendPauseProbeAsync(Native.Input[] inputs) => Task.Run(() =>
     {
-        if (IntPtr.Size != 8 || PauseProbeSendInput((uint)inputs.Length, inputs, 40) != inputs.Length)
+        if (Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Native.Input>()) != inputs.Length)
         {
             throw new InvalidOperationException("検証用キーを送信できません。");
         }
     });
-
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
-    private struct PauseProbeInput
-    {
-        [FieldOffset(0)] private uint type;
-        [FieldOffset(8)] private ushort key;
-        [FieldOffset(12)] private uint flags;
-
-        internal PauseProbeInput(ushort key, uint flags)
-        {
-            this = default;
-            type = 1;
-            this.key = key;
-            this.flags = flags;
-        }
-    }
-
-    [DllImport("user32.dll", EntryPoint = "SendInput")]
-    private static extern uint PauseProbeSendInput(uint count, PauseProbeInput[] inputs, int size);
 }

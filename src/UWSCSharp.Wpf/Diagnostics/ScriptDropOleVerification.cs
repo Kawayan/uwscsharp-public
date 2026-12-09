@@ -291,34 +291,20 @@ internal static class ScriptDropOleVerification
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        if (SendInput(1, [new MouseInput(1)], 40) != 1)
+        SendMouseInput(1);
+    }
+
+    internal static void Button(bool down) => SendMouseInput(down ? 2u : 4u);
+
+    private static void SendMouseInput(uint flags)
+    {
+        var input = new Native.Input
+        {
+            Data = new Native.InputUnion { Mouse = new Native.MouseInput { Flags = flags } }
+        };
+        if (Native.SendInput(1, [input], Marshal.SizeOf<Native.Input>()) != 1)
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }
-
-    internal static void Button(bool down)
-    {
-        if (SendInput(1, [new MouseInput(down ? 2u : 4u)], 40) != 1)
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        }
-    }
-
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
-    private struct MouseInput
-    {
-        [FieldOffset(0)] private uint type;
-        [FieldOffset(20)] private uint flags;
-
-        internal MouseInput(uint flags)
-        {
-            this = default;
-            type = 0;
-            this.flags = flags;
-        }
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, MouseInput[] inputs, int size);
 }

@@ -37,7 +37,7 @@ internal static class TrayShellInteractionVerification
             Left = 20,
             Top = 20
         };
-        VerificationAssert.Require(TrayShellInput.GetPhysicalCursorPos(out TrayShellInput.PhysicalPoint saved),
+        VerificationAssert.Require(Native.GetPhysicalCursorPos(out Native.Point saved),
             "検証前のポインター位置");
         try
         {
@@ -160,11 +160,8 @@ internal static class TrayShellInteractionVerification
         var center = new Point(item.ActualWidth / 2, item.ActualHeight / 2);
         Point screen = item.PointToScreen(center);
         using var dpi = new PhysicalDpiScope();
-        nint hit = TrayShellInput.WindowFromPoint(new TrayShellInput.PhysicalPoint
-        {
-            X = checked((int)screen.X),
-            Y = checked((int)screen.Y)
-        });
+        nint hit = Native.WindowFromPoint(new Native.Point(
+            checked((int)screen.X), checked((int)screen.Y)));
         bool itemHit = item.InputHitTest(center) is not null;
         observation = $"menu-item-target: point={screen.X},{screen.Y}, hwnd={hit},"
             + $" popup={popup.Handle}, item_hit={itemHit}";
@@ -287,12 +284,9 @@ internal sealed partial class TrayIcon
 
         VerificationAssert.Require(rectangle.Right > rectangle.Left && rectangle.Bottom > rectangle.Top,
             $"通知アイコンに実際の配置領域がある（{rectangle.Left},{rectangle.Top},{rectangle.Right},{rectangle.Bottom}）");
-        var point = new TrayShellInput.PhysicalPoint
-        {
-            X = rectangle.Left + (rectangle.Right - rectangle.Left) / 2,
-            Y = rectangle.Top + (rectangle.Bottom - rectangle.Top) / 2
-        };
-        nint hit = TrayShellInput.WindowFromPoint(point);
+        var point = new Native.Point(rectangle.Left + (rectangle.Right - rectangle.Left) / 2,
+            rectangle.Top + (rectangle.Bottom - rectangle.Top) / 2);
+        nint hit = Native.WindowFromPoint(point);
         Native.GetWindowThreadProcessId(hit, out uint processId);
         VerificationAssert.Require(processId != 0, $"アイコン中心の入力先（{point.X},{point.Y}）");
         using var process = Process.GetProcessById(checked((int)processId));
@@ -317,18 +311,4 @@ internal static class TrayShellInput
             ScriptDropOleVerification.Button(down: false);
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct PhysicalPoint
-    {
-        internal int X;
-        internal int Y;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool GetPhysicalCursorPos(out PhysicalPoint point);
-
-    [DllImport("user32.dll")]
-    internal static extern nint WindowFromPoint(PhysicalPoint point);
 }

@@ -90,7 +90,7 @@ public partial class LogWindow : Window
             }
 
             nint handle = new WindowInteropHelper(this).EnsureHandle();
-            if (!GetWindowRect(handle, out NativeRect rect))
+            if (!Native.GetWindowRect(handle, out Native.Rect rect))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
@@ -153,17 +153,4 @@ public partial class LogWindow : Window
             HiddenByUser?.Invoke(this, EventArgs.Empty);
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint window, out NativeRect rect);
 }

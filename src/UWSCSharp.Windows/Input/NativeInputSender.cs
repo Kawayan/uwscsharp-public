@@ -5,6 +5,12 @@ namespace UWSCSharp.Windows;
 
 internal static class NativeInputSender
 {
+    internal static Native.Input CreateKeyboardInput(ushort key, uint flags) => new()
+    {
+        Type = 1,
+        Data = new Native.InputUnion { Keyboard = new Native.KeyboardInput { Vk = key, Flags = flags } }
+    };
+
     internal static bool TryCreateAbsoluteMouseMove(Native.Point target, out Native.Input input)
     {
         const int range = 65_536;
