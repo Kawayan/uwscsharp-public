@@ -83,7 +83,7 @@ internal sealed partial class NativeDialogService
                     service.className, "UWSC# 再生コントロール",
                     0x80c80000, 0, 0, 320, 140, 0, 0, service.instance,
                     GCHandle.ToIntPtr(self)) != 0);
-                int Scale(int value) => checked((int)Math.Ceiling(value * GetDpiForWindow(Handle) / 96d));
+                int Scale(int value) => checked((int)Math.Ceiling(value * Native.GetDpiForWindow(Handle) / 96d));
                 (int width, int height) = WindowsStopFormLayout.ConstrainSize(Handle,
                     size?.Width ?? Scale(320), size?.Height ?? Scale(140), Scale(320), Scale(140));
                 Check(Native.SetWindowPos(Handle, 0, 0, 0, width, height, 0x16));

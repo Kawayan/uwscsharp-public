@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -72,11 +71,11 @@ internal static class StopOptionsVerification
         bool ProbeStopKey()
         {
             nint handle = new WindowInteropHelper(owner).Handle;
-            bool registered = StopOptionsRegisterHotKey(handle, 0x44aa,
-                settings.Modifiers | 0x4000, settings.StopKey);
+            bool registered = Native.RegisterHotKey(handle, 0x44aa,
+                settings.Modifiers | 0x4000, unchecked((uint)settings.StopKey));
             if (registered)
             {
-                Require(StopOptionsUnregisterHotKey(handle, 0x44aa), "検証用登録を解除できません。");
+                Require(Native.UnregisterHotKey(handle, 0x44aa), "検証用登録を解除できません。");
             }
 
             return registered;
@@ -92,11 +91,6 @@ internal static class StopOptionsVerification
             }
         }
     }
-
-    [DllImport("user32.dll", EntryPoint = "RegisterHotKey")]
-    private static extern bool StopOptionsRegisterHotKey(nint window, int id, uint modifiers, int key);
-    [DllImport("user32.dll", EntryPoint = "UnregisterHotKey")]
-    private static extern bool StopOptionsUnregisterHotKey(nint window, int id);
 
     internal static async Task<int> RunAsync(string path)
     {

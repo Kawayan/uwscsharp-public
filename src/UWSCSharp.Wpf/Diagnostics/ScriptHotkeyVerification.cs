@@ -1,9 +1,9 @@
 ﻿using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Interop;
 using UWSCSharp.Core;
+using UWSCSharp.Windows;
 
 namespace UWSCSharp.Wpf;
 
@@ -184,12 +184,12 @@ internal static class ScriptHotkeyVerification
         {
             foreach (int key in settings.Keys)
             {
-                if (!RegisterHotKey(0, 0x44ac, settings.Modifiers, key))
+                if (!Native.RegisterHotKey(0, 0x44ac, settings.Modifiers, unchecked((uint)key)))
                 {
                     continue;
                 }
 
-                if (!UnregisterHotKey(0, 0x44ac))
+                if (!Native.UnregisterHotKey(0, 0x44ac))
                 {
                     throw new InvalidOperationException("競合確認用の登録を解除できません。");
                 }
@@ -202,20 +202,14 @@ internal static class ScriptHotkeyVerification
     internal static void VerifyReleased(MainWindow window)
     {
         nint handle = new WindowInteropHelper(window).Handle;
-        if (!RegisterHotKey(handle, 0x44ab, 6, 122))
+        if (!Native.RegisterHotKey(handle, 0x44ab, 6, 122))
         {
             throw new InvalidOperationException("実行終了後もスクリプトの登録が残っています。");
         }
 
-        if (!UnregisterHotKey(handle, 0x44ab))
+        if (!Native.UnregisterHotKey(handle, 0x44ab))
         {
             throw new InvalidOperationException("検証用登録を解除できません。");
         }
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool RegisterHotKey(nint window, int id, uint modifiers, int key);
-
-    [DllImport("user32.dll")]
-    private static extern bool UnregisterHotKey(nint window, int id);
 }

@@ -139,7 +139,7 @@ internal sealed partial class NativeDialogService
             var info = new Native.MonitorInfo { Size = (uint)Marshal.SizeOf<Native.MonitorInfo>() };
             Check(Native.GetMonitorInfoW(monitor, ref info));
             Native.Rect work = info.Work;
-            uint dpi = GetDpiForWindow(Handle);
+            uint dpi = Native.GetDpiForWindow(Handle);
             int Scale(int value) => checked((int)Math.Ceiling(value * (double)dpi / 96));
             int height = checked((int)Math.Ceiling((request.FontSize ?? appearance.FontSize) * dpi / 72));
             int workWidth = work.Right - work.Left;

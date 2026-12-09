@@ -119,9 +119,9 @@ public partial class LogWindow : Window
     private static void SetPhysicalBounds(nint handle,
         int x, int y, int width, int height)
     {
-        uint dpi = GetDpiForWindow(handle);
+        uint dpi = Native.GetDpiForWindow(handle);
         SetBounds(handle, x, y, width, height);
-        if (GetDpiForWindow(handle) != dpi)
+        if (Native.GetDpiForWindow(handle) != dpi)
         {
             // WPFのDPI更新に伴うサイズ調整後に、物理ピクセル指定を反映します。
             SetBounds(handle, x, y, width, height);
@@ -162,9 +162,6 @@ public partial class LogWindow : Window
         public int Right;
         public int Bottom;
     }
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

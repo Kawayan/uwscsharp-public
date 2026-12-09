@@ -116,7 +116,7 @@ internal sealed partial class NativeDialogService
                     style, x ?? work.Left, y ?? work.Top, 100, 100,
                     parent, 0, service.instance, GCHandle.ToIntPtr(self));
                 Check(handle != 0);
-                uint dpi = GetDpiForWindow(handle);
+                uint dpi = Native.GetDpiForWindow(handle);
                 int Scale(int value) => ScaleAtDpi(value, dpi);
                 int height = FontHeightAtDpi(appearance, dpi);
                 int workHeight = work.Bottom - work.Top;

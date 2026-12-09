@@ -84,9 +84,6 @@ internal sealed partial class NativeDialogService
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool FreeLibrary(nint module);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
-
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool AdjustWindowRectEx(ref Native.Rect rect, uint style, bool menu, uint extended);
 
