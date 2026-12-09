@@ -313,7 +313,7 @@ internal static class ScriptDropExplorerVerification
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        GetWindowRect(handle, out NativeRect rect);
+        Native.GetWindowRect(handle, out Native.Rect rect);
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             phase = "explorer-position",
@@ -552,16 +552,4 @@ internal static class ScriptDropExplorerVerification
             Marshal.ReleaseComObject(value);
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        internal int Left;
-        internal int Top;
-        internal int Right;
-        internal int Bottom;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetWindowRect(nint handle, out NativeRect rect);
 }

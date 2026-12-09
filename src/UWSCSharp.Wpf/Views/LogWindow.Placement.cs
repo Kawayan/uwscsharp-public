@@ -14,7 +14,7 @@ public partial class LogWindow
     private const int ToolWindowStyle = 0x0080;
     private const uint NearestMonitor = 2;
     private const uint HiddenShowCommand = 0;
-    private NativeRect? requestedRestoredBounds;
+    private Native.Rect? requestedRestoredBounds;
 
     internal void PositionBesideStop((int X, int Y, int Width, int Height) stop)
     {
@@ -52,7 +52,7 @@ public partial class LogWindow
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        NativeRect current = placement.NormalPosition;
+        Native.Rect current = placement.NormalPosition;
         bool workspaceCoordinates =
             (Native.GetWindowLongW(handle, ExtendedStyleIndex) & ToolWindowStyle) == 0;
         if (workspaceCoordinates)
@@ -66,14 +66,14 @@ public partial class LogWindow
 
         int x = view.X ?? current.Left;
         int y = view.Y ?? current.Top;
-        var target = new NativeRect
+        var target = new Native.Rect
         {
             Left = x,
             Top = y,
             Right = checked(x + (view.Width ?? current.Right - current.Left)),
             Bottom = checked(y + (view.Height ?? current.Bottom - current.Top))
         };
-        NativeRect requested = target;
+        Native.Rect requested = target;
         if (updatePlacement)
         {
             if (workspaceCoordinates)
@@ -110,7 +110,7 @@ public partial class LogWindow
     private void ApplyRequestedRestoredBounds(bool complete = true)
     {
         if (ownerClosing || WindowState != WindowState.Normal
-            || requestedRestoredBounds is not NativeRect rect)
+            || requestedRestoredBounds is not Native.Rect rect)
         {
             return;
         }
@@ -157,7 +157,7 @@ public partial class LogWindow
         };
     }
 
-    private static NativeRect Offset(NativeRect rect, int x, int y) => new()
+    private static Native.Rect Offset(Native.Rect rect, int x, int y) => new()
     {
         Left = checked(rect.Left + x),
         Top = checked(rect.Top + y),
@@ -180,15 +180,15 @@ public partial class LogWindow
         public uint ShowCommand;
         public NativePoint MinimumPosition;
         public NativePoint MaximumPosition;
-        public NativeRect NormalPosition;
+        public Native.Rect NormalPosition;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeMonitorInfo
     {
         public int Size;
-        public NativeRect Monitor;
-        public NativeRect Work;
+        public Native.Rect Monitor;
+        public Native.Rect Work;
         public uint Flags;
     }
 
@@ -208,6 +208,6 @@ public partial class LogWindow
         ref NativeMonitorInfo information);
 
     [DllImport("user32.dll")]
-    private static extern nint MonitorFromRect(ref NativeRect rect, uint flags);
+    private static extern nint MonitorFromRect(ref Native.Rect rect, uint flags);
 
 }

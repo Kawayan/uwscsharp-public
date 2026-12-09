@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -221,24 +220,10 @@ internal static class WindowPositionVerification
 
     private static string PositionState(LogWindow window, nint handle)
     {
-        bool read = PositionGetWindowRect(handle, out PositionRect rect);
+        bool read = Native.GetWindowRect(handle, out Native.Rect rect);
         return $"WPF={window.WindowState}; visible={window.IsVisible}; "
             + $"iconic={Native.IsIconic(handle)}; zoomed={Native.IsZoomed(handle)}; "
             + $"normal-bounds={WindowsScriptWindowLayout.ReadBounds(handle)}; "
             + $"actual-read={read}; actual={rect.Left},{rect.Top},{rect.Right},{rect.Bottom}";
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PositionRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PositionGetWindowRect(nint window, out PositionRect rect);
-
 }

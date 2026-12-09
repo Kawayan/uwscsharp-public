@@ -16,7 +16,7 @@ internal static class TrayPointerInvestigation
         }
 
         Directory.CreateDirectory(directory);
-        VerificationAssert.Require(TrayShellInput.GetPhysicalCursorPos(out TrayShellInput.PhysicalPoint saved),
+        VerificationAssert.Require(Native.GetPhysicalCursorPos(out Native.Point saved),
             "調査前のポインター位置を取得する");
         var main = new MainWindow(false, confirmDiscard: () => true,
             launcherSettingsPath: Path.Combine(directory, "launcher.json"));
@@ -70,7 +70,7 @@ internal static class TrayPointerInvestigation
             {
                 ScriptDropOleVerification.Button(down: false);
                 ScriptDropOleVerification.Move(new Point(saved.X, saved.Y));
-                VerificationAssert.Require(TrayShellInput.GetPhysicalCursorPos(out TrayShellInput.PhysicalPoint actual),
+                VerificationAssert.Require(Native.GetPhysicalCursorPos(out Native.Point actual),
                     "復元後のポインター位置を取得する");
                 restored = actual.X == saved.X && actual.Y == saved.Y;
                 File.AppendAllText(receipt + ".events", JsonSerializer.Serialize(new
@@ -116,7 +116,7 @@ internal sealed partial class TrayIcon
 {
     internal PointerSample SamplePointer()
     {
-        VerificationAssert.Require(TrayShellInput.GetPhysicalCursorPos(out TrayShellInput.PhysicalPoint cursor),
+        VerificationAssert.Require(Native.GetPhysicalCursorPos(out Native.Point cursor),
             "観測時の物理座標を取得する");
         return ReadShellSample(GetShellIconPhysicalCenter(),
             new Point(cursor.X, cursor.Y));
