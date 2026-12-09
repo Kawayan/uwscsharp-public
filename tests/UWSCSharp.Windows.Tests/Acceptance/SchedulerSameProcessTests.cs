@@ -19,7 +19,7 @@ public sealed class SchedulerSameProcessTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "scheduler");
             string receipt = Path.Combine(fixture.DirectoryPath, "scheduler.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            Process process = fixture.StartEditor(
+            Process process = fixture.StartVerification(
                 "--verify-scheduler-same-process", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             string error = receipt + ".error";

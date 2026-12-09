@@ -19,7 +19,7 @@ public sealed class SchedulerRegistrationUiTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "registration-ui");
             string receipt = Path.Combine(fixture.DirectoryPath, "registration-ui.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            Process process = fixture.StartEditor("--verify-scheduler-registration", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-registration", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

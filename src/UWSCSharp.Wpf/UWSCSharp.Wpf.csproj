@@ -13,10 +13,18 @@
     <ApplicationIcon>Assets/UWSCSharp.ico</ApplicationIcon>
     <RootNamespace>UWSCSharp.Wpf</RootNamespace>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(UwscWpfVerificationBuild)' == 'true'">
+    <ArtifactsPivots>$(Configuration.ToLowerInvariant())</ArtifactsPivots>
+    <ArtifactsPivots Condition="'$(RuntimeIdentifier)' != ''">$(ArtifactsPivots)_$(RuntimeIdentifier.ToLowerInvariant())</ArtifactsPivots>
+    <ArtifactsPivots>$(ArtifactsPivots)/verification</ArtifactsPivots>
+  </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Resource Include="Assets/UWSCSharp.ico" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UwscWpfVerificationBuild)' == 'true'">
+    <AssemblyMetadata Include="UwscWpfBuild" Value="Verification" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../UWSCSharp.Core/UWSCSharp.Core.csproj" />

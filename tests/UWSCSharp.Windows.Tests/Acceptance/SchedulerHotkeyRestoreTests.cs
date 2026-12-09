@@ -24,7 +24,7 @@ public sealed class SchedulerHotkeyRestoreTests(ITestOutputHelper output)
                 FixturePaths.Get("UWSCSharp.ControlFixture", "UWSCSharp.ControlFixture.exe"), timeout.Token);
             string receipt = Path.Combine(directory, "result.json");
             conditions = receipt + ".conditions";
-            Process process = fixture.StartEditor("--verify-scheduler-hotkey-restore", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-hotkey-restore", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

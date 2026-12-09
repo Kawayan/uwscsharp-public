@@ -19,7 +19,7 @@ public sealed class SchedulerWorkerRuntimeTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "worker");
             string receipt = Path.Combine(fixture.DirectoryPath, "worker.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(160));
-            Process process = fixture.StartEditor("--verify-scheduler-worker", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-worker", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

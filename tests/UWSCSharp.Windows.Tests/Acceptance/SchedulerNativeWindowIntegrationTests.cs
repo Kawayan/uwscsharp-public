@@ -17,7 +17,7 @@ public sealed class SchedulerNativeWindowIntegrationTests(ITestOutputHelper outp
         {
             string receipt = Path.Combine(fixture.DirectoryPath, "window.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            System.Diagnostics.Process process = fixture.StartEditor("--verify-scheduler-window",
+            System.Diagnostics.Process process = fixture.StartVerification("--verify-scheduler-window",
                 Path.Combine(fixture.DirectoryPath, "windows"), receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")

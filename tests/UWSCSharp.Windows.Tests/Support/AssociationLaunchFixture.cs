@@ -10,6 +10,7 @@ internal sealed class AssociationLaunchFixture(
     private readonly List<Process> processes = [];
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly Func<TimeSpan, Task> wait = delay ?? Task.Delay;
+    private string? verificationExecutable;
 
     internal string DirectoryPath
     {
@@ -29,16 +30,8 @@ internal sealed class AssociationLaunchFixture(
         var fixture = new AssociationLaunchFixture(log, timeProvider, delay);
         try
         {
-            Directory.CreateDirectory(fixture.AppDirectory);
             string original = FixturePaths.Get("UWSCSharp.Wpf", "UWSCSharp.Wpf.exe");
-            foreach (string file in Directory.EnumerateFiles(Path.GetDirectoryName(original)!))
-            {
-                string copied = Path.Combine(fixture.AppDirectory, Path.GetFileName(file));
-                File.Copy(file, copied);
-                File.SetAttributes(copied, FileAttributes.Normal);
-            }
-
-            File.Copy(original, fixture.Executable);
+            CopyApplicationFiles(original, fixture.AppDirectory);
             return fixture;
         }
         catch (Exception primary)
@@ -64,6 +57,30 @@ internal sealed class AssociationLaunchFixture(
 
     internal Process StartEditor(params string[] arguments) =>
         StartExecutable(Path.Combine(AppDirectory, "UWSCSharp.Wpf.exe"), arguments);
+
+    internal Process StartVerification(params string[] arguments)
+    {
+        if (verificationExecutable is null)
+        {
+            string original = FixturePaths.WpfVerificationExecutable;
+            string directory = Path.Combine(DirectoryPath, "verification");
+            CopyApplicationFiles(original, directory);
+            verificationExecutable = Path.Combine(directory, Path.GetFileName(original));
+        }
+        return StartExecutable(verificationExecutable, arguments);
+    }
+
+    private static void CopyApplicationFiles(string executable, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.EnumerateFiles(Path.GetDirectoryName(executable)!))
+        {
+            string copied = Path.Combine(destination, Path.GetFileName(file));
+            File.Copy(file, copied);
+            File.SetAttributes(copied, FileAttributes.Normal);
+        }
+        File.Copy(executable, Path.Combine(destination, "UWSCSharp.Association.exe"));
+    }
 
     internal Process OpenAssociatedScript(string path) =>
         StartProcess(new ProcessStartInfo(path)

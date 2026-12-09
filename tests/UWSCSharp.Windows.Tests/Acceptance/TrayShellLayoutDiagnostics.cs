@@ -23,7 +23,7 @@ public sealed class TrayShellLayoutDiagnostics(ITestOutputHelper output)
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             string mode = restartExplorer ? "--inspect-tray-explorer-restart"
                 : "--inspect-tray-layout";
-            Process process = fixture.StartEditor(mode, directory, receipt);
+            Process process = fixture.StartVerification(mode, directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             string error = receipt + ".error";
             Assert.False(File.Exists(error), File.Exists(error) ? await File.ReadAllTextAsync(error) : "");

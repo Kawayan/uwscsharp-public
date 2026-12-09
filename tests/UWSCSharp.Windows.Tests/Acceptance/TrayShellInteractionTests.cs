@@ -19,7 +19,7 @@ public sealed class TrayShellInteractionTests(ITestOutputHelper output)
         {
             string directory = Path.Combine(fixture.DirectoryPath, "settings");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            Process process = fixture.StartEditor("--verify-tray-shell", directory, receipt);
+            Process process = fixture.StartVerification("--verify-tray-shell", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             string error = receipt + ".error";
             Assert.False(File.Exists(error), File.Exists(error) ? await File.ReadAllTextAsync(error) : "");

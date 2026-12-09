@@ -27,7 +27,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
             Assert.False(File.Exists(state));
             created = true;
             string receipt = Path.Combine(fixture.DirectoryPath, "tray-exit.txt");
-            Process saver = fixture.StartEditor("--verify-tray-exit-state", receipt);
+            Process saver = fixture.StartVerification("--verify-tray-exit-state", receipt);
             await saver.WaitForExitAsync(token);
             Assert.True(saver.ExitCode == 0, File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", token) : "トレイ終了の診断");
@@ -673,7 +673,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
 
                 var title = new StringBuilder(128);
                 Native.GetWindowTextW(window, title, title.Capacity);
-                if (title.ToString() != "UWSC#（記録・一時停止 試作版）")
+                if (title.ToString() != UWSCSharp.Wpf.ApplicationInfo.Title)
                 {
                     return true;
                 }
@@ -966,19 +966,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
     private async Task VerifyAsync(string mode, int expectedChecks,
         bool windowShown, bool inputInjection)
     {
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "UWSCSharp.slnx")))
-        {
-            root = root.Parent;
-        }
-
-        Assert.NotNull(root);
-        string configuration = Path.GetFileName(
-            Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
-        string[] configurations = ["debug", "release"];
-        Assert.Contains(configuration, configurations);
-        string executable = Path.Combine(root.FullName,
-            "artifacts", "bin", "UWSCSharp.Wpf", configuration, "UWSCSharp.Wpf.exe");
+        string executable = FixturePaths.WpfVerificationExecutable;
         Assert.True(File.Exists(executable), executable);
         string directory = Path.Combine(Path.GetTempPath(), "uwsc-recording-ui-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);

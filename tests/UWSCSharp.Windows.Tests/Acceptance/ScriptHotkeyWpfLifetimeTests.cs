@@ -13,7 +13,7 @@ public sealed class ScriptHotkeyWpfLifetimeTests(ITestOutputHelper output)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
         string receipt = Path.Combine(Path.GetTempPath(), "uwsc-wpf-hotkey-lifetime-" + Guid.NewGuid() + ".json");
-        string executable = FixturePaths.Get("UWSCSharp.Wpf", "UWSCSharp.Wpf.exe");
+        string executable = FixturePaths.WpfVerificationExecutable;
         try
         {
             await using SandboxProcessWatchdog watchdog = await SandboxProcessWatchdog.StartAsync(

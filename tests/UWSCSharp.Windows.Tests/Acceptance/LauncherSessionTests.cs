@@ -60,11 +60,11 @@ public sealed class LauncherSessionTests(ITestOutputHelper output)
             }
 
             string saved = Path.Combine(directory, "saved.json");
-            Process firstOwner = fixture.StartEditor("--verify-launcher-session", directory, saved, "save:" + kind);
+            Process firstOwner = fixture.StartVerification("--verify-launcher-session", directory, saved, "save:" + kind);
             await firstOwner.WaitForExitAsync(timeout.Token);
             using JsonDocument savedResult = await ReadResultAsync(saved, firstOwner, "Saved");
             string receipt = Path.Combine(directory, "restored.json");
-            Process owner = fixture.StartEditor("--verify-launcher-session", directory, receipt, "run:" + kind);
+            Process owner = fixture.StartVerification("--verify-launcher-session", directory, receipt, "run:" + kind);
             await owner.WaitForExitAsync(timeout.Token);
             using JsonDocument result = await ReadResultAsync(receipt, owner, "Passed");
             string[] checks = [.. result.RootElement.GetProperty("checks").EnumerateArray()

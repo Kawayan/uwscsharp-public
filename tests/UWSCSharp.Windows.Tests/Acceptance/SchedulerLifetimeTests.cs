@@ -87,7 +87,7 @@ public sealed class SchedulerLifetimeTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "scheduler-lifetime");
             string receipt = Path.Combine(fixture.DirectoryPath, "scheduler-lifetime.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-            Process process = fixture.StartEditor("--verify-scheduler-lifetime", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-lifetime", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

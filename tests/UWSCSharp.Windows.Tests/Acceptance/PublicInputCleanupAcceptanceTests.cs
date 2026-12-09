@@ -21,7 +21,7 @@ public sealed class PublicInputCleanupAcceptanceTests(ITestOutputHelper output)
         {
             Directory.CreateDirectory(receipt);
         }
-        var start = new ProcessStartInfo(FixturePaths.Get("UWSCSharp.Wpf", "UWSCSharp.Wpf.exe"))
+        var start = new ProcessStartInfo(FixturePaths.WpfVerificationExecutable)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -70,7 +70,7 @@ public sealed class PublicInputCleanupAcceptanceTests(ITestOutputHelper output)
     public async Task WpfPublicScriptUsesTheManualRecoveryButtonAndRunsAgain()
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
-        string executable = FixturePaths.Get("UWSCSharp.Wpf", "UWSCSharp.Wpf.exe");
+        string executable = FixturePaths.WpfVerificationExecutable;
         string path = Path.Combine(Path.GetTempPath(), "uwsc-public-cleanup-" + Guid.NewGuid() + ".json");
         var start = new ProcessStartInfo(executable)
         {

@@ -36,7 +36,7 @@ public sealed class SelectiveInputEditorTests(ITestOutputHelper output)
                     mode,
                     receiver = (long)receiver.Root
                 }));
-            string executable = FixturePaths.Get("UWSCSharp.Wpf", "UWSCSharp.Wpf.exe");
+            string executable = FixturePaths.WpfVerificationExecutable;
             await using SandboxProcessWatchdog watchdog = await SandboxProcessWatchdog.StartAsync(
                 executable, $"\"{executable}\" --verify-selective-input-editor \"{directory}\"",
                 TimeSpan.FromSeconds(30));

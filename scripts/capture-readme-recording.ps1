@@ -58,7 +58,7 @@ Get-Content -LiteralPath (Join-Path $PSScriptRoot 'readme-recording-sandbox.ps1'
 
 Push-Location $root
 try {
-    & $dotnet build 'src/UWSCSharp.Wpf/UWSCSharp.Wpf.csproj' -c Release -o $app
+    & $dotnet build 'src/UWSCSharp.Wpf/UWSCSharp.Wpf.csproj' -c Release -p:UwscWpfVerificationBuild=true -o $app
     if ($LASTEXITCODE -ne 0) { throw 'UWSC# のビルドに失敗しました。' }
 }
 finally { Pop-Location }

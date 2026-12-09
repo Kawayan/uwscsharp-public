@@ -22,7 +22,7 @@ public sealed class SchedulerHistoryDeadlineTests(ITestOutputHelper output)
             Directory.CreateDirectory(directory);
             string receipt = Path.Combine(directory, "result.json");
             conditions = receipt + ".conditions";
-            Process process = fixture.StartEditor("--verify-scheduler-history-deadline", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-history-deadline", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

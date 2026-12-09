@@ -167,9 +167,13 @@ internal static class LogSettingsVerification
 
         static async Task VerifyFrontendAsync(string frontend, string script, string expected)
         {
-            string configuration = new DirectoryInfo(AppContext.BaseDirectory).Name;
-            string executable = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-                "..", "..", frontend, configuration, frontend + ".exe"));
+            DirectoryInfo buildDirectory = new(AppContext.BaseDirectory);
+            if (buildDirectory.Name == "verification")
+            {
+                buildDirectory = buildDirectory.Parent!;
+            }
+            string executable = Path.GetFullPath(Path.Combine(buildDirectory.FullName,
+                "..", "..", frontend, buildDirectory.Name, frontend + ".exe"));
             var start = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false,
