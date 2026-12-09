@@ -179,7 +179,9 @@ internal static partial class RecordingOsVerification
         {
             context.Hooks.AllowCallback.Set();
             // DOWNだけが処理された場合も、検証用キーを押下状態で残しません。
-            SendInput(3, [new TestInput(133, 2), new TestInput(134, 2), new TestInput(135, 2)], 40);
+            Native.Input[] releases = [NativeInputSender.CreateKeyboardInput(133, 2),
+                NativeInputSender.CreateKeyboardInput(134, 2), NativeInputSender.CreateKeyboardInput(135, 2)];
+            Native.SendInput((uint)releases.Length, releases, Marshal.SizeOf<Native.Input>());
         }
 
         void RequireInputTarget()
@@ -271,25 +273,6 @@ internal static partial class RecordingOsVerification
         }
     }
 
-    [StructLayout(LayoutKind.Explicit, Size = 40)]
-    private struct TestInput
-    {
-        [FieldOffset(0)] private uint type;
-        [FieldOffset(8)] private ushort key;
-        [FieldOffset(12)] private uint flags;
-
-        internal TestInput(ushort key, uint flags)
-        {
-            this = default;
-            type = 1;
-            this.key = key;
-            this.flags = flags;
-        }
-    }
-
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, TestInput[] inputs, int size);
 }
