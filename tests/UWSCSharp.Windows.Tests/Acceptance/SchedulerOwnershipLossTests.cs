@@ -21,7 +21,7 @@ public sealed class SchedulerOwnershipLossTests(ITestOutputHelper output)
             Directory.CreateDirectory(directory);
             string ownerReceipt = Path.Combine(directory, "owner.json");
             string successorReceipt = Path.Combine(directory, "successor.json");
-            Process owner = fixture.StartEditor("--verify-scheduler-ownership-owner", directory, ownerReceipt);
+            Process owner = fixture.StartVerification("--verify-scheduler-ownership-owner", directory, ownerReceipt);
             await WaitReceipt(owner, ownerReceipt);
             using JsonDocument ready = await ProcessReceiptReader.ReadJsonAsync(ownerReceipt, timeout.Token);
             Assert.Equal("Ready", ready.RootElement.GetProperty("result").GetString());
@@ -29,7 +29,7 @@ public sealed class SchedulerOwnershipLossTests(ITestOutputHelper output)
             Process worker = fixture.Own(ready.RootElement.GetProperty("worker_pid").GetInt32());
             _ = worker.Handle;
             Assert.False(worker.HasExited);
-            Process successor = fixture.StartEditor("--verify-scheduler-ownership-successor", directory, successorReceipt);
+            Process successor = fixture.StartVerification("--verify-scheduler-ownership-successor", directory, successorReceipt);
             await WaitReceipt(successor, successorReceipt + ".busy", successorReceipt + ".error");
             Assert.False(owner.HasExited);
             await File.WriteAllTextAsync(Path.Combine(directory, "lose-lease"), "go", timeout.Token);

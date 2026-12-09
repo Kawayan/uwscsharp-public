@@ -60,7 +60,7 @@ public sealed class LauncherActivityTests(ITestOutputHelper output)
             }
 
             string receipt = Path.Combine(directory, "activity.json");
-            Process owner = fixture.StartEditor(documentTarget ? "--verify-launcher-document-activity"
+            Process owner = fixture.StartVerification(documentTarget ? "--verify-launcher-document-activity"
                 : scriptTarget ? "--verify-launcher-script-activity"
                 : "--verify-launcher-activity", directory, receipt);
             await owner.WaitForExitAsync(timeout.Token);

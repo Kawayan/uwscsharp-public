@@ -22,7 +22,7 @@ public sealed class SchedulerStartupFaultTests(ITestOutputHelper output)
             await File.WriteAllTextAsync(Path.Combine(directory, "probe-path.txt"),
                 FixturePaths.Get("UWSCSharp.ControlFixture", "UWSCSharp.ControlFixture.exe"), timeout.Token);
             string receipt = Path.Combine(directory, "result.json");
-            Process process = fixture.StartEditor("--verify-scheduler-startup-fault", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-startup-fault", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");

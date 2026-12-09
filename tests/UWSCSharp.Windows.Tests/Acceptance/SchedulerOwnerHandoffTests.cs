@@ -22,7 +22,7 @@ public sealed class SchedulerOwnerHandoffTests(ITestOutputHelper output)
             await File.WriteAllTextAsync(Path.Combine(directory, "probe-path.txt"),
                 FixturePaths.Get("UWSCSharp.ControlFixture", "UWSCSharp.ControlFixture.exe"), timeout.Token);
             string ownerReceipt = Path.Combine(directory, "owner.json");
-            Process owner = fixture.StartEditor("--verify-scheduler-handoff-owner", directory, ownerReceipt);
+            Process owner = fixture.StartVerification("--verify-scheduler-handoff-owner", directory, ownerReceipt);
             await WaitReceipt(owner, ownerReceipt, timeout.Token);
             using JsonDocument original = await ProcessReceiptReader.ReadJsonAsync(ownerReceipt, timeout.Token);
             Assert.Equal("Ready", original.RootElement.GetProperty("result").GetString());
@@ -37,7 +37,7 @@ public sealed class SchedulerOwnerHandoffTests(ITestOutputHelper output)
                 old.Add(process);
             }
             string successorReceipt = Path.Combine(directory, "successor.json");
-            Process successor = fixture.StartEditor("--verify-scheduler-handoff-successor", directory, successorReceipt);
+            Process successor = fixture.StartVerification("--verify-scheduler-handoff-successor", directory, successorReceipt);
             await WaitReceipt(successor, successorReceipt + ".busy", timeout.Token, successorReceipt + ".error");
             Assert.False(owner.HasExited);
             Assert.All(old, process => Assert.False(process.HasExited));

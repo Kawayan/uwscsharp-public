@@ -18,7 +18,7 @@ public sealed class WpfRestartCancellationAcceptanceTests
         try
         {
             string receipt = Path.Combine(fixture.DirectoryPath, "restart.txt");
-            Process process = fixture.StartEditor(command,
+            Process process = fixture.StartVerification(command,
                 fixture.DirectoryPath, receipt);
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25));
             string diagnostic = File.Exists(receipt + ".error")

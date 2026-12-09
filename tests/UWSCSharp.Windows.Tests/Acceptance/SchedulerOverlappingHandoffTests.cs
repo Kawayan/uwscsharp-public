@@ -23,7 +23,7 @@ public sealed class SchedulerOverlappingHandoffTests(ITestOutputHelper output)
                 FixturePaths.Get("UWSCSharp.ControlFixture", "UWSCSharp.ControlFixture.exe"), timeout.Token);
             string ownerReceipt = Path.Combine(directory, "owner.json");
             string successorReceipt = Path.Combine(directory, "successor.json");
-            Process owner = fixture.StartEditor("--verify-scheduler-overlap-owner", directory, ownerReceipt);
+            Process owner = fixture.StartVerification("--verify-scheduler-overlap-owner", directory, ownerReceipt);
             await WaitReceipt(owner, ownerReceipt);
             using JsonDocument ready = await ProcessReceiptReader.ReadJsonAsync(ownerReceipt, timeout.Token);
             Assert.Equal("Ready", ready.RootElement.GetProperty("result").GetString());
@@ -35,7 +35,7 @@ public sealed class SchedulerOverlappingHandoffTests(ITestOutputHelper output)
                 _ = member.Handle;
                 old.Add(member);
             }
-            Process successor = fixture.StartEditor("--verify-scheduler-overlap-successor", directory, successorReceipt);
+            Process successor = fixture.StartVerification("--verify-scheduler-overlap-successor", directory, successorReceipt);
             await WaitReceipt(successor, successorReceipt + ".busy", successorReceipt + ".error");
             await File.WriteAllTextAsync(Path.Combine(directory, "release-owner"), "go", timeout.Token);
             await WaitReceipt(owner, ownerReceipt + ".paused", ownerReceipt + ".error");

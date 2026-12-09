@@ -241,7 +241,7 @@ public sealed class LauncherProcessLaunchTests(ITestOutputHelper output)
         string settings = Path.Combine(fixture.DirectoryPath, "launcher.json");
         LauncherSettingsStore.Save(settings, new LauncherSettings(commands));
         string receipt = Path.Combine(fixture.DirectoryPath, "owner.ready");
-        Process owner = fixture.StartEditor("--verify-launcher-process", settings,
+        Process owner = fixture.StartVerification("--verify-launcher-process", settings,
             receipt, Path.Combine(fixture.DirectoryPath, "owner.go"));
         await WaitForFileAsync(receipt, owner, token);
         JsonElement result = await ReadJsonAsync(receipt, token);

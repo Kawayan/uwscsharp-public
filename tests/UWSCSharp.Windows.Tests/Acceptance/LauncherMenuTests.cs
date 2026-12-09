@@ -36,7 +36,7 @@ public sealed class LauncherMenuTests(ITestOutputHelper output)
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "target.pid"),
                 target.Id.ToString(CultureInfo.InvariantCulture));
-            Process process = fixture.StartEditor(
+            Process process = fixture.StartVerification(
                 "--verify-launcher-hotkey-registration", directory, receipt);
             while (!File.Exists(receipt + ".ready") && !process.HasExited)
             {
@@ -98,7 +98,7 @@ public sealed class LauncherMenuTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "settings");
             string receipt = Path.Combine(fixture.DirectoryPath, "menu.json");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            Process process = fixture.StartEditor("--verify-launcher-menu", directory, receipt);
+            Process process = fixture.StartVerification("--verify-launcher-menu", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             string error = receipt + ".error";
             Assert.False(File.Exists(error), File.Exists(error) ? await File.ReadAllTextAsync(error) : "");

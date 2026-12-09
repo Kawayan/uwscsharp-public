@@ -20,7 +20,7 @@ public sealed class SchedulerControlDisconnectTests(ITestOutputHelper output)
             string directory = Path.Combine(fixture.DirectoryPath, "control-disconnect");
             Directory.CreateDirectory(directory);
             string receipt = Path.Combine(directory, "result.json");
-            Process process = fixture.StartEditor("--verify-scheduler-control-disconnect", directory, receipt);
+            Process process = fixture.StartVerification("--verify-scheduler-control-disconnect", directory, receipt);
             await process.WaitForExitAsync(timeout.Token);
             Assert.False(File.Exists(receipt + ".error"), File.Exists(receipt + ".error")
                 ? await File.ReadAllTextAsync(receipt + ".error", timeout.Token) : "");
