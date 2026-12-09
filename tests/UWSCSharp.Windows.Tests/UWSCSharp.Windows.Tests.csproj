@@ -6,6 +6,7 @@
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <WpfTestProject>../../src/UWSCSharp.Wpf/UWSCSharp.Wpf.csproj</WpfTestProject>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -16,7 +17,7 @@
     <ProjectReference Include="../../src/UWSCSharp.IO/UWSCSharp.IO.csproj" />
     <ProjectReference Include="../../src/UWSCSharp.Wpf.Logic/UWSCSharp.Wpf.Logic.csproj" />
     <ProjectReference
-      Include="../../src/UWSCSharp.Wpf/UWSCSharp.Wpf.csproj"
+      Include="$(WpfTestProject)"
       ReferenceOutputAssembly="false"
       SkipGetTargetFrameworkProperties="true"
     />
@@ -30,6 +31,19 @@
       SkipGetTargetFrameworkProperties="true"
     />
   </ItemGroup>
+  <Target Name="BuildWpfVerificationHost"
+    AfterTargets="Build"
+    Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
+    <!-- 通常の ProjectReference が先に依存プロジェクトをビルドします。 -->
+    <MSBuild Projects="$(WpfTestProject)" Targets="Build"
+      Properties="Configuration=$(Configuration);UwscWpfVerificationBuild=true;BuildProjectReferences=false" />
+  </Target>
+  <Target Name="CleanWpfVerificationHost"
+    AfterTargets="Clean"
+    Condition="'$(OS)' == 'Windows_NT'">
+    <MSBuild Projects="$(WpfTestProject)" Targets="Clean"
+      Properties="Configuration=$(Configuration);UwscWpfVerificationBuild=true;BuildProjectReferences=false" />
+  </Target>
   <ItemGroup>
     <EmbeddedResource
       Include="Fixtures/safearray-com-probe.cs.txt"
