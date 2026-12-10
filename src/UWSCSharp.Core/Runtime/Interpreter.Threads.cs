@@ -102,63 +102,8 @@ public sealed partial class Interpreter
 
         private async ValueTask StartThreadAsync(Expr expression, Scope caller)
         {
-            CallExpr call;
-            ModuleState? module = caller.Module;
-            if (expression is MemberExpr member && !member.Indexed)
-            {
-                Value target = await member.Target.EvaluateAsync(caller, token)
-                    .ConfigureAwait(WorkerThreadContext.IsCurrent);
-                ThrowIfStoppedNativeDllRoutine();
-                if (target.ObjectReference is not CoreNamespace space)
-                {
-                    throw new InvalidOperationException(
-                        "THREADにはユーザー関数を指定してください。");
-                }
-
-                module = space.Module;
-                call = new(member.Name, member.Arguments);
-            }
-            else if (expression is CallExpr routineCall)
-            {
-                call = routineCall;
-            }
-            else
-            {
-                throw new InvalidOperationException(
-                    "THREADにはユーザー関数呼出しを指定してください。");
-            }
-
-            Routine? routine;
-            if (module is null || !module.Definition.Routines.TryGetValue(
-                call.Name, out routine))
-            {
-                module = null;
-                if (!TryGetGlobalRoutine(call.Name, out routine))
-                {
-                    throw new InvalidOperationException($"未定義の関数: {call.Name}");
-                }
-            }
-
-            int required = routine.Parameters.Count(parameter => parameter.Default is null);
-            if (call.Arguments.Count < required
-                || call.Arguments.Count > routine.Parameters.Count
-                || call.Arguments.Any(argument => argument is NamedExpr))
-            {
-                throw new InvalidOperationException($"引数の数または形式が不正です: {call.Name}");
-            }
-
-            var callee = new Scope(this)
-            {
-                Module = module,
-                HasRoutineResult = true,
-                RoutineReturnsValue = routine.ReturnsValue,
-                SourcePath = routine.Body.FirstOrDefault()?.SourcePath ?? caller.SourcePath
-            };
-            callee.Locals[BuiltinVariableNames.Result] = Value.Empty;
-            // THREADの引数はVAR宣言でも開始時のコピーとし、書戻しません。
-            await BindRoutineArgumentsAsync(call, routine, caller, callee,
-                null).ConfigureAwait(WorkerThreadContext.IsCurrent);
-            ThrowIfStoppedNativeDllRoutine();
+            (Routine routine, Scope callee) = await PrepareThreadRoutineAsync(expression, caller)
+                .ConfigureAwait(WorkerThreadContext.IsCurrent);
 
             if (State.Control is null && finallyDepth == 0)
             {
@@ -225,86 +170,9 @@ public sealed partial class Interpreter
                         throw new InvalidOperationException("THREADの同時実行数が64件を超えました。");
                     }
 
-                    control.Start(async workerToken =>
-                    {
-                        var state = new ExecutionThreadState(workerToken, workerWindows)
-                        {
-                            Control = control,
-                            ParameterArguments = parameters
-                        };
-                        foreach (KeyValuePair<string, Value> snapshot in snapshots)
-                        {
-                            state.Snapshots.Add(snapshot.Key, snapshot.Value);
-                        }
-
-                        threadState.Value = state;
-                        INumericArithmeticScope? ownedArithmetic = null;
-                        Exception? primary = null;
-                        try
-                        {
-                            ownedArithmetic = (numericArithmetic
-                                as IForkableNumericArithmetic)?.ForkForThread();
-                            state.NumericArithmetic = ownedArithmetic ?? numericArithmetic;
-                            workerWindows?.ConfigurePause(pauseControl, workerToken);
-                            await BlockAsync(routine.Body, callee)
-                                .ConfigureAwait(WorkerThreadContext.IsCurrent);
-                        }
-                        catch (Exception failure)
-                        {
-                            primary = failure;
-                        }
-                        state.ComEvents?.Close();
-                        try
-                        {
-                            state.FinallyCancellation?.Dispose();
-                        }
-                        catch (Exception cleanup)
-                        {
-                            AddWorkerCleanup(ref primary, cleanup);
-                        }
-                        if (workerWindows is not null)
-                        {
-                            try
-                            {
-                                await workerWindows.DisposeAsync()
-                                    .ConfigureAwait(WorkerThreadContext.IsCurrent);
-                            }
-                            catch (Exception cleanup)
-                            {
-                                AddWorkerCleanup(ref primary, cleanup);
-                            }
-                        }
-                        try
-                        {
-                            ownedArithmetic?.Dispose();
-                        }
-                        catch (Exception cleanup)
-                        {
-                            AddWorkerCleanup(ref primary, cleanup);
-                        }
-                        if (primary is not null)
-                        {
-                            if (primary is not OperationCanceledException
-                                || !workerToken.IsCancellationRequested
-                                || primary.Data.Contains("UWSCSharp.WorkerCleanupErrors")
-                                || primary.Data.Contains("UWSCSharp.FinallyErrors"))
-                            {
-                                lock (workersGate)
-                                {
-                                    if (primary is StopSignal stop)
-                                    {
-                                        workerExit ??= stop;
-                                    }
-                                    else
-                                    {
-                                        workerFailure ??= ExceptionDispatchInfo.Capture(primary);
-                                    }
-                                }
-                                await runCancellation.CancelAsync();
-                            }
-                            ExceptionDispatchInfo.Capture(primary).Throw();
-                        }
-                    }, runCancellation.Token);
+                    control.Start(workerToken => RunWorkerRoutineAsync(workerToken,
+                        workerWindows, control, parameters, snapshots, routine, callee),
+                        runCancellation.Token);
                     started = true;
                 }
 
@@ -341,6 +209,152 @@ public sealed partial class Interpreter
                 }
 
                 throw;
+            }
+        }
+
+        private async ValueTask<(Routine Routine, Scope Callee)> PrepareThreadRoutineAsync(
+            Expr expression, Scope caller)
+        {
+            CallExpr call;
+            ModuleState? module = caller.Module;
+            if (expression is MemberExpr member && !member.Indexed)
+            {
+                Value target = await member.Target.EvaluateAsync(caller, token)
+                    .ConfigureAwait(WorkerThreadContext.IsCurrent);
+                ThrowIfStoppedNativeDllRoutine();
+                if (target.ObjectReference is not CoreNamespace space)
+                {
+                    throw new InvalidOperationException(
+                        "THREADにはユーザー関数を指定してください。");
+                }
+
+                module = space.Module;
+                call = new(member.Name, member.Arguments);
+            }
+            else if (expression is CallExpr routineCall)
+            {
+                call = routineCall;
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    "THREADにはユーザー関数呼出しを指定してください。");
+            }
+
+            Routine? routine;
+            if (module is null || !module.Definition.Routines.TryGetValue(
+                call.Name, out routine))
+            {
+                module = null;
+                if (!TryGetGlobalRoutine(call.Name, out routine))
+                {
+                    throw new InvalidOperationException($"未定義の関数: {call.Name}");
+                }
+            }
+
+            int required = routine.Parameters.Count(parameter => parameter.Default is null);
+            if (call.Arguments.Count < required
+                || call.Arguments.Count > routine.Parameters.Count
+                || call.Arguments.Any(argument => argument is NamedExpr))
+            {
+                throw new InvalidOperationException($"引数の数または形式が不正です: {call.Name}");
+            }
+
+            var callee = new Scope(this)
+            {
+                Module = module,
+                HasRoutineResult = true,
+                RoutineReturnsValue = routine.ReturnsValue,
+                SourcePath = routine.Body.FirstOrDefault()?.SourcePath ?? caller.SourcePath
+            };
+            callee.Locals[BuiltinVariableNames.Result] = Value.Empty;
+            // THREADの引数はVAR宣言でも開始時のコピーとし、書戻しません。
+            await BindRoutineArgumentsAsync(call, routine, caller, callee,
+                null).ConfigureAwait(WorkerThreadContext.IsCurrent);
+            ThrowIfStoppedNativeDllRoutine();
+            return (routine, callee);
+        }
+
+        private async Task RunWorkerRoutineAsync(CancellationToken workerToken,
+            IWindowsAutomationSession? workerWindows, WorkerThreadControl control,
+            Value parameters, Dictionary<string, Value> snapshots, Routine routine, Scope callee)
+        {
+            var state = new ExecutionThreadState(workerToken, workerWindows)
+            {
+                Control = control,
+                ParameterArguments = parameters
+            };
+            foreach (KeyValuePair<string, Value> snapshot in snapshots)
+            {
+                state.Snapshots.Add(snapshot.Key, snapshot.Value);
+            }
+
+            threadState.Value = state;
+            INumericArithmeticScope? ownedArithmetic = null;
+            Exception? primary = null;
+            try
+            {
+                ownedArithmetic = (numericArithmetic
+                    as IForkableNumericArithmetic)?.ForkForThread();
+                state.NumericArithmetic = ownedArithmetic ?? numericArithmetic;
+                workerWindows?.ConfigurePause(pauseControl, workerToken);
+                await BlockAsync(routine.Body, callee)
+                    .ConfigureAwait(WorkerThreadContext.IsCurrent);
+            }
+            catch (Exception failure)
+            {
+                primary = failure;
+            }
+            state.ComEvents?.Close();
+            try
+            {
+                state.FinallyCancellation?.Dispose();
+            }
+            catch (Exception cleanup)
+            {
+                AddWorkerCleanup(ref primary, cleanup);
+            }
+            if (workerWindows is not null)
+            {
+                try
+                {
+                    await workerWindows.DisposeAsync()
+                        .ConfigureAwait(WorkerThreadContext.IsCurrent);
+                }
+                catch (Exception cleanup)
+                {
+                    AddWorkerCleanup(ref primary, cleanup);
+                }
+            }
+            try
+            {
+                ownedArithmetic?.Dispose();
+            }
+            catch (Exception cleanup)
+            {
+                AddWorkerCleanup(ref primary, cleanup);
+            }
+            if (primary is not null)
+            {
+                if (primary is not OperationCanceledException
+                    || !workerToken.IsCancellationRequested
+                    || primary.Data.Contains("UWSCSharp.WorkerCleanupErrors")
+                    || primary.Data.Contains("UWSCSharp.FinallyErrors"))
+                {
+                    lock (workersGate)
+                    {
+                        if (primary is StopSignal stop)
+                        {
+                            workerExit ??= stop;
+                        }
+                        else
+                        {
+                            workerFailure ??= ExceptionDispatchInfo.Capture(primary);
+                        }
+                    }
+                    await runCancellation.CancelAsync();
+                }
+                ExceptionDispatchInfo.Capture(primary).Throw();
             }
         }
 
