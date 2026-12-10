@@ -18,21 +18,7 @@ public partial class App : Application
     {
         if (e.Args is ["--scheduler-worker", .. string[] workerOptions])
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            base.OnStartup(e);
-            int result = 1;
-            try
-            {
-                result = await SchedulerWorkerEntry.RunAsync(workerOptions);
-            }
-            catch (Exception error)
-            {
-                ReportCommandLineError(error);
-            }
-            finally
-            {
-                Shutdown(result);
-            }
+            await RunSchedulerWorkerAsync(e, workerOptions);
             return;
         }
 
@@ -64,63 +50,13 @@ public partial class App : Application
         if (string.Equals(Path.GetFileName(Environment.ProcessPath),
             "UWSCSharp.Association.exe", StringComparison.OrdinalIgnoreCase))
         {
-            if (e.Args.Length > 0 && e.Args[0].StartsWith("--msi-association-",
-                StringComparison.Ordinal))
-            {
-                ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                base.OnStartup(e);
-                int code = MsiAssociationCommand.Run(e.Args, Environment.ProcessPath!);
-                Shutdown(code);
-                return;
-            }
-
-            base.OnStartup(e);
-            var window = new MainWindow();
-            MainWindow = window;
-            await window.ApplyStartupWindowSettingsAsync();
-            window.Show();
-            try
-            {
-                if (e.Args.Length < 1 ||
-                    !string.Equals(Path.GetExtension(e.Args[0]), ".uws",
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new ArgumentException(
-                        "関連付け起動には.uwsファイルを指定してください。");
-                }
-
-                var options = ScriptRunOptions.FromCommandLine(
-                    e.Args, Environment.CurrentDirectory);
-                string source = Source.ReadFile(options.SourcePath!);
-                int result = await window.RunCommandLineAsync(source, options);
-                if (result == 0 && window.IsVisible)
-                {
-                    window.Close();
-                }
-            }
-            catch (Exception error)
-            {
-                window.ReportAssociationError(error);
-            }
-
+            await RunAssociationAsync(e);
             return;
         }
 
         if (e.Args is ["--enable-logon-startup"] or ["--disable-logon-startup"])
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            base.OnStartup(e);
-            try
-            {
-                LogonStartupRegistration.SetEnabled(e.Args[0] == "--enable-logon-startup");
-                Shutdown(0);
-            }
-            catch (Exception error)
-            {
-                ReportCommandLineError(error);
-                Shutdown(1);
-            }
-
+            ConfigureLogonStartup(e);
             return;
         }
 
@@ -160,41 +96,7 @@ public partial class App : Application
         bool minimizeToTray = windowOptions && e.Args.Contains("--minimize-to-tray");
         if (!windowOptions && !singleInstance)
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            base.OnStartup(e);
-            int result = 1;
-            try
-            {
-                try
-                {
-                    Console.OutputEncoding = new UTF8Encoding(false);
-                }
-                catch (IOException)
-                {
-                    // コンソールを持たないGUI起動でも実行を続けます。
-                }
-
-                var options = ScriptRunOptions.FromCommandLine(
-                    e.Args, Environment.CurrentDirectory);
-                string source = Source.ReadFile(options.SourcePath!);
-                var window = new MainWindow(commandLine: true)
-                {
-                    ShowActivated = false
-                };
-                MainWindow = window;
-                await window.ApplyStartupWindowSettingsAsync();
-                window.Show();
-                result = await window.RunCommandLineAsync(source, options);
-            }
-            catch (Exception error)
-            {
-                ReportCommandLineError(error);
-            }
-            finally
-            {
-                Shutdown(result);
-            }
-
+            await RunScriptFromCommandLineAsync(e);
             return;
         }
 
@@ -255,6 +157,121 @@ public partial class App : Application
 
         // 初回の実行を開始してから後続の要求を受け付けます。
         _ = ListenForInteractiveLaunchAsync(instance!, main);
+    }
+
+    private async Task RunSchedulerWorkerAsync(StartupEventArgs e, string[] workerOptions)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        base.OnStartup(e);
+        int result = 1;
+        try
+        {
+            result = await SchedulerWorkerEntry.RunAsync(workerOptions);
+        }
+        catch (Exception error)
+        {
+            ReportCommandLineError(error);
+        }
+        finally
+        {
+            Shutdown(result);
+        }
+    }
+
+    private async Task RunAssociationAsync(StartupEventArgs e)
+    {
+        if (e.Args.Length > 0 && e.Args[0].StartsWith("--msi-association-",
+            StringComparison.Ordinal))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            base.OnStartup(e);
+            int code = MsiAssociationCommand.Run(e.Args, Environment.ProcessPath!);
+            Shutdown(code);
+            return;
+        }
+
+        base.OnStartup(e);
+        var window = new MainWindow();
+        MainWindow = window;
+        await window.ApplyStartupWindowSettingsAsync();
+        window.Show();
+        try
+        {
+            if (e.Args.Length < 1 ||
+                !string.Equals(Path.GetExtension(e.Args[0]), ".uws",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "関連付け起動には.uwsファイルを指定してください。");
+            }
+
+            var options = ScriptRunOptions.FromCommandLine(
+                e.Args, Environment.CurrentDirectory);
+            string source = Source.ReadFile(options.SourcePath!);
+            int result = await window.RunCommandLineAsync(source, options);
+            if (result == 0 && window.IsVisible)
+            {
+                window.Close();
+            }
+        }
+        catch (Exception error)
+        {
+            window.ReportAssociationError(error);
+        }
+    }
+
+    private void ConfigureLogonStartup(StartupEventArgs e)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        base.OnStartup(e);
+        try
+        {
+            LogonStartupRegistration.SetEnabled(e.Args[0] == "--enable-logon-startup");
+            Shutdown(0);
+        }
+        catch (Exception error)
+        {
+            ReportCommandLineError(error);
+            Shutdown(1);
+        }
+    }
+
+    private async Task RunScriptFromCommandLineAsync(StartupEventArgs e)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        base.OnStartup(e);
+        int result = 1;
+        try
+        {
+            try
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+            }
+            catch (IOException)
+            {
+                // コンソールを持たないGUI起動でも実行を続けます。
+            }
+
+            var options = ScriptRunOptions.FromCommandLine(
+                e.Args, Environment.CurrentDirectory);
+            string source = Source.ReadFile(options.SourcePath!);
+            var window = new MainWindow(commandLine: true)
+            {
+                ShowActivated = false
+            };
+            MainWindow = window;
+            await window.ApplyStartupWindowSettingsAsync();
+            window.Show();
+            result = await window.RunCommandLineAsync(source, options);
+        }
+        catch (Exception error)
+        {
+            ReportCommandLineError(error);
+        }
+        finally
+        {
+            Shutdown(result);
+        }
     }
 
     private static async Task ListenForInteractiveLaunchAsync(

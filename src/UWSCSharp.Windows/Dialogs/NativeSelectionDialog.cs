@@ -90,6 +90,121 @@ internal sealed partial class NativeDialogService
             internal nuint Data;
         }
 
+        private void CreateRows(nint handle, int padding, int contentTop,
+            int contentWidth, int rowHeight, int gap, int shown)
+        {
+            if (request.Items.Count > shown)
+            {
+                rowPageKeys = ProcessRowPageKey;
+            }
+
+            for (int row = 0; row < shown && row < request.Items.Count; row++)
+            {
+                uint buttonStyle = request.Kind switch
+                {
+                    2 => 3u,
+                    4 => 9u,
+                    _ => 0u
+                };
+                nint button = Native.CreateWindowExW(0,
+                    ControlClassNames.Uppercase.Button, "",
+                    0x50010000u | buttonStyle,
+                    padding, contentTop + row * rowHeight,
+                    contentWidth, rowHeight - gap, handle, 0x5000 + row,
+                    service.instance, 0);
+                Check(button != 0);
+                rows.Add(button);
+                Native.SendMessageW(button, 0x30, font, 1);
+                if (rowPageKeys is not null)
+                {
+                    Check(SetWindowSubclass(button, rowPageKeys,
+                        1, 0));
+                }
+            }
+
+            UpdatePage();
+        }
+
+        private void CreateList(nint handle, int padding, int contentTop,
+            int contentWidth, int rowHeight, int contentHeight, uint dpi)
+        {
+            int Scale(int value) => ScaleAtDpi(value, dpi);
+            list = Native.CreateWindowExW(0x200,
+                request.Kind == 8 && !UsesVirtualCombo
+                    ? ControlClassNames.Uppercase.ComboBox
+                    : ControlClassNames.Uppercase.ListBox, "",
+                UsesVirtualCombo ? 0x40212d11u
+                    : request.Kind == 8 ? 0x50210243u
+                    : UsesVirtualList ? 0x50212d19u
+                    : 0x50210941u,
+                padding, UsesVirtualCombo ? contentTop + rowHeight
+                    : contentTop, contentWidth,
+                UsesVirtualCombo ? Scale(200)
+                    : request.Kind == 8 ? rowHeight + Scale(200)
+                    : contentHeight,
+                handle, 201, service.instance, 0);
+            Check(list != 0);
+            Native.SendMessageW(list, 0x30, font, 1);
+            if (UsesVirtualList)
+            {
+                token.ThrowIfCancellationRequested();
+                Check(Native.SendMessageW(list, 0x1a0, 0, rowHeight)
+                    >= 0);
+                Check(Native.SendMessageW(list, 0x1a7,
+                    request.Items.Count, 0) >= 0);
+                if (UsesVirtualCombo)
+                {
+                    comboExtraHeight = Scale(200);
+                    comboButton = Native.CreateWindowExW(0,
+                        ControlClassNames.Uppercase.Button, "",
+                        0x50010000, padding, contentTop,
+                        contentWidth, rowHeight,
+                        handle, 203, service.instance, 0);
+                    Check(comboButton != 0);
+                    Native.SendMessageW(comboButton, 0x30, font, 1);
+                    UpdateComboLabel();
+                    comboKeys = ProcessComboKey;
+                    Check(SetWindowSubclass(comboButton, comboKeys,
+                        1, 0));
+                    Check(SetWindowSubclass(list, comboKeys, 1, 0));
+                }
+            }
+            else
+            {
+                // 項目をまとめて登録し、登録中の再描画を抑える。
+                Native.SendMessageW(list, 0x0b, 0, 0);
+                for (int index = 0; index < request.Items.Count; index++)
+                {
+                    if (index % 32 == 0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                    }
+
+                    nint text = Marshal.StringToHGlobalUni(request.Items[index].Replace("\0", "␀"));
+                    try
+                    {
+                        nint added = Native.SendMessageW(list, request.Kind == 8 ? 0x143u : 0x180u, 0, text);
+                        if ((long)added < 0)
+                        {
+                            throw WindowsOperationErrors.Record(new InvalidOperationException(
+                                "選択項目を追加できませんでした。"));
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(text);
+                    }
+                }
+
+                if (request.Kind == 8 && request.Items.Count > 0)
+                {
+                    Native.SendMessageW(list, 0x14e, 0, 0);
+                }
+
+                Native.SendMessageW(list, 0x0b, 1, 0);
+            }
+        }
+
         internal void Create()
         {
             try
@@ -164,113 +279,11 @@ internal sealed partial class NativeDialogService
 
                 if (paged)
                 {
-                    if (request.Items.Count > shown)
-                    {
-                        rowPageKeys = ProcessRowPageKey;
-                    }
-
-                    for (int row = 0; row < shown && row < request.Items.Count; row++)
-                    {
-                        uint buttonStyle = request.Kind switch
-                        {
-                            2 => 3u,
-                            4 => 9u,
-                            _ => 0u
-                        };
-                        nint button = Native.CreateWindowExW(0,
-                            ControlClassNames.Uppercase.Button, "",
-                            0x50010000u | buttonStyle,
-                            padding, contentTop + row * rowHeight,
-                            width - padding * 2, rowHeight - gap, handle, 0x5000 + row,
-                            service.instance, 0);
-                        Check(button != 0);
-                        rows.Add(button);
-                        Native.SendMessageW(button, 0x30, font, 1);
-                        if (rowPageKeys is not null)
-                        {
-                            Check(SetWindowSubclass(button, rowPageKeys,
-                                1, 0));
-                        }
-                    }
-
-                    UpdatePage();
+                    CreateRows(handle, padding, contentTop, width - padding * 2, rowHeight, gap, shown);
                 }
                 else
                 {
-                    list = Native.CreateWindowExW(0x200,
-                        request.Kind == 8 && !UsesVirtualCombo
-                            ? ControlClassNames.Uppercase.ComboBox
-                            : ControlClassNames.Uppercase.ListBox, "",
-                        UsesVirtualCombo ? 0x40212d11u
-                            : request.Kind == 8 ? 0x50210243u
-                            : UsesVirtualList ? 0x50212d19u
-                            : 0x50210941u,
-                        padding, UsesVirtualCombo ? contentTop + rowHeight
-                            : contentTop, width - padding * 2,
-                        UsesVirtualCombo ? Scale(200)
-                            : request.Kind == 8 ? rowHeight + Scale(200)
-                            : contentHeight,
-                        handle, 201, service.instance, 0);
-                    Check(list != 0);
-                    Native.SendMessageW(list, 0x30, font, 1);
-                    if (UsesVirtualList)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        Check(Native.SendMessageW(list, 0x1a0, 0, rowHeight)
-                            >= 0);
-                        Check(Native.SendMessageW(list, 0x1a7,
-                            request.Items.Count, 0) >= 0);
-                        if (UsesVirtualCombo)
-                        {
-                            comboExtraHeight = Scale(200);
-                            comboButton = Native.CreateWindowExW(0,
-                                ControlClassNames.Uppercase.Button, "",
-                                0x50010000, padding, contentTop,
-                                width - padding * 2, rowHeight,
-                                handle, 203, service.instance, 0);
-                            Check(comboButton != 0);
-                            Native.SendMessageW(comboButton, 0x30, font, 1);
-                            UpdateComboLabel();
-                            comboKeys = ProcessComboKey;
-                            Check(SetWindowSubclass(comboButton, comboKeys,
-                                1, 0));
-                            Check(SetWindowSubclass(list, comboKeys, 1, 0));
-                        }
-                    }
-                    else
-                    {
-                        // 項目をまとめて登録し、登録中の再描画を抑える。
-                        Native.SendMessageW(list, 0x0b, 0, 0);
-                        for (int index = 0; index < request.Items.Count; index++)
-                        {
-                            if (index % 32 == 0)
-                            {
-                                token.ThrowIfCancellationRequested();
-                            }
-
-                            nint text = Marshal.StringToHGlobalUni(request.Items[index].Replace("\0", "␀"));
-                            try
-                            {
-                                nint added = Native.SendMessageW(list, request.Kind == 8 ? 0x143u : 0x180u, 0, text);
-                                if ((long)added < 0)
-                                {
-                                    throw WindowsOperationErrors.Record(new InvalidOperationException(
-                                        "選択項目を追加できませんでした。"));
-                                }
-                            }
-                            finally
-                            {
-                                Marshal.FreeHGlobal(text);
-                            }
-                        }
-
-                        if (request.Kind == 8 && request.Items.Count > 0)
-                        {
-                            Native.SendMessageW(list, 0x14e, 0, 0);
-                        }
-
-                        Native.SendMessageW(list, 0x0b, 1, 0);
-                    }
+                    CreateList(handle, padding, contentTop, width - padding * 2, rowHeight, contentHeight, dpi);
                 }
 
                 if (request.Kind != 1)

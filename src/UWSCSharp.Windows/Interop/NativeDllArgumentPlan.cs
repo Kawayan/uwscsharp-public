@@ -70,7 +70,6 @@ internal sealed partial class NativeDllArgumentPlan
     {
         token.ThrowIfCancellationRequested();
         IReadOnlyList<NativeDllType> parameterTypes = declaration.Parameters;
-        bool packed = declaration.Packed;
         List<(int Index, NativeDllType Type)> buffered = [];
         List<(int Index, NativeDllPrimitive Type)>? nullTextTargets = null;
         int[]? positions = null;
@@ -115,45 +114,57 @@ internal sealed partial class NativeDllArgumentPlan
         }
 
         positions ??= ScriptPositions(parameterTypes, 0);
-        List<byte[]> initial = [];
-        List<NativeDllBufferLink> links = [];
-        List<(int Buffer, int Offset)> pointerSlots = [];
-        List<(int Index, NativeDllStructureLayout Layout, object?[] Values,
+        var builder = new BufferPlanBuilder(token, declaration.Packed, pointerSize);
+        return builder.Build(arguments, buffered, positions, returnType, nullTextTargets);
+    }
+
+    private sealed class BufferPlanBuilder(CancellationToken token, bool packed, int? pointerSize)
+    {
+        private readonly List<byte[]> initial = [];
+        private readonly List<NativeDllBufferLink> links = [];
+        private readonly List<(int Buffer, int Offset)> pointerSlots = [];
+        private readonly List<(int Index, NativeDllStructureLayout Layout, object?[] Values,
             StructureText?[]? Text, StructureNumericBuffer?[]? Numbers)>
             structures = [];
-        List<(int Parameter, int Buffer, NativeDllScalarType? Scalar)> roots = [];
-        foreach ((int parameter, NativeDllType type) in buffered)
+        private readonly List<(int Parameter, int Buffer, NativeDllScalarType? Scalar)> roots = [];
+
+        internal NativeDllArgumentPlan Build(object?[] arguments,
+            List<(int Index, NativeDllType Type)> buffered, int[] positions,
+            NativeDllPrimitive returnType, List<(int Index, NativeDllPrimitive Type)>? nullTextTargets)
         {
-            object value = arguments[parameter]!;
-            if (type is NativeDllStructureType structure)
+            foreach ((int parameter, NativeDllType type) in buffered)
             {
-                int index = AddStructure(structure, (object?[])value, positions[parameter]);
-                roots.Add((parameter, index, null));
-            }
-            else
-            {
-                var scalar = (NativeDllScalarType)type;
-                CheckStoragePosition(scalar, positions[parameter]);
-                roots.Add((parameter, initial.Count, scalar));
-                initial.Add(value switch
+                object value = arguments[parameter]!;
+                if (type is NativeDllStructureType structure)
                 {
-                    Value text => NativeDllTextCodec.EncodeArgument(
-                        scalar.Primitive, text),
-                    NativeDllExtendedArgument extended =>
-                        NativeDllExtendedCodec.Encode(extended.Number),
-                    object?[] array when scalar.Primitive == NativeDllPrimitive.Extended =>
-                        NativeDllExtendedCodec.EncodeArray(array),
-                    object?[] array => NativeDllScalarCodec.EncodeArray(
-                        NativeDllScalarInput.AbiType(scalar.Primitive)!, array, pointerSize),
-                    _ => NativeDllScalarCodec.Encode(value, pointerSize)
-                });
+                    int index = AddStructure(structure, (object?[])value, positions[parameter]);
+                    roots.Add((parameter, index, null));
+                }
+                else
+                {
+                    var scalar = (NativeDllScalarType)type;
+                    CheckStoragePosition(scalar, positions[parameter]);
+                    roots.Add((parameter, initial.Count, scalar));
+                    initial.Add(value switch
+                    {
+                        Value text => NativeDllTextCodec.EncodeArgument(
+                            scalar.Primitive, text),
+                        NativeDllExtendedArgument extended =>
+                            NativeDllExtendedCodec.Encode(extended.Number),
+                        object?[] array when scalar.Primitive == NativeDllPrimitive.Extended =>
+                            NativeDllExtendedCodec.EncodeArray(array),
+                        object?[] array => NativeDllScalarCodec.EncodeArray(
+                            NativeDllScalarInput.AbiType(scalar.Primitive)!, array, pointerSize),
+                        _ => NativeDllScalarCodec.Encode(value, pointerSize)
+                    });
+                }
             }
+
+            return new NativeDllArgumentPlan(arguments, returnType, nullTextTargets,
+                initial, links, pointerSlots, roots, structures);
         }
 
-        return new NativeDllArgumentPlan(arguments, returnType, nullTextTargets,
-            initial, links, pointerSlots, roots, structures);
-
-        int AddStructure(NativeDllStructureType structure, object?[] values,
+        private int AddStructure(NativeDllStructureType structure, object?[] values,
             int position)
         {
             token.ThrowIfCancellationRequested();
@@ -289,22 +300,7 @@ internal sealed partial class NativeDllArgumentPlan
             NativeDllStructureLayout readLayout = layout;
             if (hasEmpty)
             {
-                // 原版は空文字を書き戻さず、読取り時だけ4バイト進めます。
-                for (int field = 0; field < fields.Length; field++)
-                {
-                    if (fields[field] is byte[] { Length: 0 })
-                    {
-                        sizes![field] = InlineEmptySlotSize;
-                    }
-                }
-
-                readLayout = new(types, packed,
-                    alignedPackedPointerFields: alignedPointers,
-                    inlineFieldSizes: sizes, pointerSize: pointerSize);
-                if (readLayout.Size > payload.Length)
-                {
-                    Array.Resize(ref payload, readLayout.Size);
-                }
+                readLayout = PrepareEmptyTextReadLayout(types, fields, sizes!, alignedPointers, ref payload);
             }
 
             int index = initial.Count;
@@ -339,6 +335,28 @@ internal sealed partial class NativeDllArgumentPlan
             }
 
             return index;
+        }
+
+        private NativeDllStructureLayout PrepareEmptyTextReadLayout(Type[] types,
+            object?[] fields, int[] sizes, HashSet<int> alignedPointers, ref byte[] payload)
+        {
+            // 原版は空文字を書き戻さず、読取り時だけ4バイト進めます。
+            for (int field = 0; field < fields.Length; field++)
+            {
+                if (fields[field] is byte[] { Length: 0 })
+                {
+                    sizes[field] = InlineEmptySlotSize;
+                }
+            }
+
+            var readLayout = new NativeDllStructureLayout(types, packed,
+                alignedPackedPointerFields: alignedPointers,
+                inlineFieldSizes: sizes, pointerSize: pointerSize);
+            if (readLayout.Size > payload.Length)
+            {
+                Array.Resize(ref payload, readLayout.Size);
+            }
+            return readLayout;
         }
     }
 

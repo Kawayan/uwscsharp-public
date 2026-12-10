@@ -171,7 +171,8 @@ internal static class SchedulerWorkerClient
                 Task next = await Task.WhenAny(reading, pendingCancellation, grace, heartbeat);
                 if (next == grace)
                 {
-                    return await ForceAsync("予約workerの協調取消が5秒以内に完了しませんでした。");
+                    return await ForceAsync(child, handshake, keyboardLifetime,
+                        "予約workerの協調取消が5秒以内に完了しませんでした。");
                 }
                 if (next == heartbeat)
                 {
@@ -220,7 +221,8 @@ internal static class SchedulerWorkerClient
         catch (Exception error)
         {
             handshake.Fault();
-            return await ForceAsync(ScriptLogHost.FormatDiagnostic(error));
+            return await ForceAsync(child, handshake, keyboardLifetime,
+                ScriptLogHost.FormatDiagnostic(error));
         }
         finally
         {
@@ -229,28 +231,8 @@ internal static class SchedulerWorkerClient
             pipe.Dispose();
             await keyboardTask;
             keyboardPipe.Dispose();
-            if (reading is not null)
-            {
-                try
-                {
-                    await reading;
-                }
-                catch (Exception error)
-                {
-                    App.ReportCommandLineError(error);
-                }
-            }
-            if (heartbeat is not null)
-            {
-                try
-                {
-                    await heartbeat;
-                }
-                catch (Exception error)
-                {
-                    App.ReportCommandLineError(error);
-                }
-            }
+            await ObserveShutdownAsync(reading);
+            await ObserveShutdownAsync(heartbeat);
             channel?.Dispose();
         }
 
@@ -278,32 +260,51 @@ internal static class SchedulerWorkerClient
                 keyboardConnected.TrySetResult(false);
             }
         }
+    }
 
-        async Task<SchedulerWorkerRunResult> ForceAsync(string reason)
+    private static async Task ObserveShutdownAsync(Task? pending)
+    {
+        if (pending is null)
         {
-            keyboardLifetime.Cancel();
-            string diagnostic = reason;
-            try
-            {
-                child.TerminateTree();
-            }
-            catch (Exception error)
-            {
-                diagnostic += Environment.NewLine + "予約Jobの停止: " + ScriptLogHost.FormatDiagnostic(error);
-            }
-            try
-            {
-                using var cleanup = new CancellationTokenSource(ChildDrainTimeout);
-                uint code = await child.WaitForDrainAsync(cleanup.Token);
-                return new((int)child.Id, null, unchecked((int)code),
-                    handshake.HasStarted, true, true, diagnostic);
-            }
-            catch (Exception error)
-            {
-                return new((int)child.Id, null, null, handshake.HasStarted,
-                    true, false, diagnostic + Environment.NewLine
-                        + "予約Jobの回収: " + ScriptLogHost.FormatDiagnostic(error));
-            }
+            return;
+        }
+
+        try
+        {
+            await pending;
+        }
+        catch (Exception error)
+        {
+            App.ReportCommandLineError(error);
+        }
+    }
+
+    private static async Task<SchedulerWorkerRunResult> ForceAsync(
+        SchedulerChildProcess child, SchedulerWorkerHandshake handshake,
+        CancellationTokenSource keyboardLifetime, string reason)
+    {
+        keyboardLifetime.Cancel();
+        string diagnostic = reason;
+        try
+        {
+            child.TerminateTree();
+        }
+        catch (Exception error)
+        {
+            diagnostic += Environment.NewLine + "予約Jobの停止: " + ScriptLogHost.FormatDiagnostic(error);
+        }
+        try
+        {
+            using var cleanup = new CancellationTokenSource(ChildDrainTimeout);
+            uint code = await child.WaitForDrainAsync(cleanup.Token);
+            return new((int)child.Id, null, unchecked((int)code),
+                handshake.HasStarted, true, true, diagnostic);
+        }
+        catch (Exception error)
+        {
+            return new((int)child.Id, null, null, handshake.HasStarted,
+                true, false, diagnostic + Environment.NewLine
+                    + "予約Jobの回収: " + ScriptLogHost.FormatDiagnostic(error));
         }
     }
 }
