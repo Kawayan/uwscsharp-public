@@ -45,7 +45,7 @@ try {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while (!(Test-Path -LiteralPath $result)) {
         if (Test-Path -LiteralPath $guestError) { throw (Get-Content -LiteralPath $guestError -Raw) }
-        if ($timer.Elapsed.TotalMinutes -ge 12) { throw "Windows Sandbox timed out. Logs: $output" }
+        if ($timer.Elapsed.TotalMinutes -ge 16) { throw "Windows Sandbox timed out. Logs: $output" }
         Start-Sleep -Milliseconds 500
     }
     Get-Content -LiteralPath $result -Raw

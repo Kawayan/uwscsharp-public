@@ -30,10 +30,12 @@ try {
     $installLog = Join-Path $work 'install.log'
     $uninstallLog = Join-Path $work 'uninstall.log'
     $install = Join-Path $env:LOCALAPPDATA 'Programs\UWSCSharp'
+    # Windows Installer's policy check can take about two minutes in Sandbox.
+    $installerTimeout = 300
     $installed = $false
     $installerResult = [ordered]@{}
     try {
-        $installerResult.install_exit = Invoke-WpfDistributionProcess $setup $work ('/quiet /norestart /log "{0}"' -f $installLog) -TimeoutSeconds 120
+        $installerResult.install_exit = Invoke-WpfDistributionProcess $setup $work ('/quiet /norestart /log "{0}"' -f $installLog) -TimeoutSeconds $installerTimeout
         if ($installerResult.install_exit -ne 0) {
             throw "Setup failed with exit $($installerResult.install_exit)."
         }
@@ -57,7 +59,7 @@ try {
     }
     finally {
         if ($installed) {
-            $installerResult.uninstall_exit = Invoke-WpfDistributionProcess $setup $work ('/uninstall /quiet /norestart /log "{0}"' -f $uninstallLog) -TimeoutSeconds 120
+            $installerResult.uninstall_exit = Invoke-WpfDistributionProcess $setup $work ('/uninstall /quiet /norestart /log "{0}"' -f $uninstallLog) -TimeoutSeconds $installerTimeout
         }
         Get-ChildItem -LiteralPath $work -Filter '*.log' -File | Copy-Item -Destination $output
     }
