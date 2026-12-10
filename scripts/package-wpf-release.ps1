@@ -72,7 +72,7 @@ Copy-Item -LiteralPath (Join-Path $publish 'dll-relay/UWSCSharp.X86Call.Native.d
 
 Copy-Item -LiteralPath $exe.FullName -Destination $package
 Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $package 'UWSCSharp.Association.exe')
-foreach ($file in @('DirectWriteForwarder.dll', 'System.Printing.dll', 'ijwhost.dll')) {
+foreach ($file in @('DirectWriteForwarder.dll', 'System.Printing.dll', 'ijwhost.dll', 'vcruntime140_cor3.dll')) {
     Copy-Item -LiteralPath (Join-Path $publish $file) -Destination $package
 }
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $package

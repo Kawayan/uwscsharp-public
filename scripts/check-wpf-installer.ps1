@@ -39,7 +39,7 @@ if ($properties.ProductVersion -ne $InstallerVersion -or
 }
 $files = @(Read-Rows 'SELECT `FileName`, `FileSize` FROM `File`' 2)
 $payload = @(Get-ChildItem -LiteralPath $PayloadDirectory -File -Recurse)
-if ($files.Count -ne $payload.Count -or $files.Count -ne 19) {
+if ($files.Count -ne $payload.Count -or $files.Count -ne 20) {
     throw 'MSIの収録ファイル数が配布対象と一致しません。'
 }
 foreach ($file in $payload) {

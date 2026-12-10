@@ -1,10 +1,13 @@
 # Windows PowerShell 5.1 compatible for Windows Sandbox.
 $ErrorActionPreference = 'Stop'
+if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'Run this script in Windows Sandbox.' }
 $output = 'C:\UwscDistributionOutput'
 $work = Join-Path $env:TEMP 'UWSCSharp distribution'
 . (Join-Path $PSScriptRoot 'wpf-distribution-smoke.ps1')
 
 try {
+    $desktopRuntime = Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'
+    if (Test-Path -LiteralPath $desktopRuntime) { throw 'Windows Desktop Runtime is already installed.' }
     New-Item -ItemType Directory -Path $work | Out-Null
     $zip = Join-Path $work 'ZIP'
     Expand-Archive -LiteralPath (Join-Path $PSScriptRoot 'distribution.zip') -DestinationPath $zip
