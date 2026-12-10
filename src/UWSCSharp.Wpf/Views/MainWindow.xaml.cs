@@ -73,7 +73,9 @@ public partial class MainWindow : Window
         Action<string>? copyRecordingText = null, string? launcherSettingsPath = null,
         Action<LauncherCommand>? launchCommand = null,
         Func<bool>? confirmLauncherReset = null,
+#if UWSC_WPF_VERIFICATION
         bool verifyRecordingInput = false,
+#endif
         Action<PowerCommandRequest>? executeSystemPowerCommand = null)
     {
         this.commandLine = commandLine;
@@ -93,18 +95,25 @@ public partial class MainWindow : Window
             ?? ApplicationInfo.SettingsPath("launcher.json"));
         launchCommandOverride = launchCommand;
         this.confirmLauncherReset = confirmLauncherReset;
+#if UWSC_WPF_VERIFICATION
         if (verifyRecordingInput && !SandboxEnvironment.IsCurrent)
         {
             throw new InvalidOperationException("記録入力の検証はSandbox専用です。");
         }
+#endif
 
         recording = recordingController ?? new RecordingController(() => new BasicRecordingDevice(
             new BasicRecorder(windowHandle,
-                includeInjected: verifyRecordingInput,
                 excludedKeys: hotkeys?.ActiveKeys ?? [],
                 excludedModifiers: hotkeySettings.Modifiers,
+#if UWSC_WPF_VERIFICATION
+                includeInjected: verifyRecordingInput,
                 // 注入入力を使うSandbox検証では、物理Raw Inputとの照合を行いません。
                 monitorHookHealth: !verifyRecordingInput,
+#else
+                includeInjected: false,
+                monitorHookHealth: true,
+#endif
                 additionalControls: launcherHotkeys?.RegisteredShortcuts ?? [])
             {
                 OmitIdleTimeAndMouseMoves = recordingSettings.OmitIdleTimeAndMouseMoves,

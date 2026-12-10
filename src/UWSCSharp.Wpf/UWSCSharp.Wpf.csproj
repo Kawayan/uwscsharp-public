@@ -14,6 +14,7 @@
     <RootNamespace>UWSCSharp.Wpf</RootNamespace>
   </PropertyGroup>
   <PropertyGroup Condition="'$(UwscWpfVerificationBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);UWSC_WPF_VERIFICATION</DefineConstants>
     <ArtifactsPivots>$(Configuration.ToLowerInvariant())</ArtifactsPivots>
     <ArtifactsPivots Condition="'$(RuntimeIdentifier)' != ''">$(ArtifactsPivots)_$(RuntimeIdentifier.ToLowerInvariant())</ArtifactsPivots>
     <ArtifactsPivots>$(ArtifactsPivots)/verification</ArtifactsPivots>
@@ -25,6 +26,9 @@
   </ItemGroup>
   <ItemGroup Condition="'$(UwscWpfVerificationBuild)' == 'true'">
     <AssemblyMetadata Include="UwscWpfBuild" Value="Verification" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UwscWpfVerificationBuild)' != 'true'">
+    <Compile Remove="Diagnostics/**/*.cs;Views/*VerificationAccess.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../UWSCSharp.Core/UWSCSharp.Core.csproj" />

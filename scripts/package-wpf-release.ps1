@@ -32,6 +32,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 $versionArguments = @()
 if ($Version) { $versionArguments += "-p:Version=$Version" }
 dotnet publish $project -c Release -r win-x64 -p:PublishProfile=SingleFile-win-x64 -p:DebugType=embedded `
+    -p:UwscWpfVerificationBuild=false `
     @versionArguments "-p:ArtifactsPath=$build" `
     "-p:RestorePackagesPath=$nuget" -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'WPF版の発行に失敗しました。' }

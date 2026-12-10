@@ -12,7 +12,7 @@ namespace UWSCSharp.Wpf;
 public partial class App : Application
 {
     /// <summary>
-    /// 通常起動と診断用検査の起動を切り替えます。
+    /// 起動引数に応じて実行経路を選択します。
     /// </summary>
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -36,6 +36,7 @@ public partial class App : Application
             return;
         }
 
+#if UWSC_WPF_VERIFICATION
         if (e.Args is [string command, ..]
             && VerificationCommands.TryGetValue(command,
                 out VerificationCommand verification)
@@ -46,6 +47,7 @@ public partial class App : Application
             await RunVerificationAsync(e, verification);
             return;
         }
+#endif
 
         if (string.Equals(Path.GetFileName(Environment.ProcessPath),
             "UWSCSharp.Association.exe", StringComparison.OrdinalIgnoreCase))
