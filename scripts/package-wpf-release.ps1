@@ -32,6 +32,7 @@ New-Item -ItemType Directory -Path $output | Out-Null
 $versionArguments = @()
 if ($Version) { $versionArguments += "-p:Version=$Version" }
 dotnet publish $project -c Release -r win-x64 -p:PublishProfile=SingleFile-win-x64 -p:DebugType=embedded `
+    -p:UwscWpfVerificationBuild=false `
     @versionArguments "-p:ArtifactsPath=$build" `
     "-p:RestorePackagesPath=$nuget" -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'WPF版の発行に失敗しました。' }
@@ -71,6 +72,9 @@ Copy-Item -LiteralPath (Join-Path $publish 'dll-relay/UWSCSharp.X86Call.Native.d
 
 Copy-Item -LiteralPath $exe.FullName -Destination $package
 Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $package 'UWSCSharp.Association.exe')
+foreach ($file in @('DirectWriteForwarder.dll', 'System.Printing.dll', 'ijwhost.dll', 'vcruntime140_cor3.dll')) {
+    Copy-Item -LiteralPath (Join-Path $publish $file) -Destination $package
+}
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $package
 $examples = Join-Path $package 'examples'
 $licenses = Join-Path $package 'licenses'

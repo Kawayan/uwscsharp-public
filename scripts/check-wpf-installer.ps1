@@ -39,7 +39,7 @@ if ($properties.ProductVersion -ne $InstallerVersion -or
 }
 $files = @(Read-Rows 'SELECT `FileName`, `FileSize` FROM `File`' 2)
 $payload = @(Get-ChildItem -LiteralPath $PayloadDirectory -File -Recurse)
-if ($files.Count -ne $payload.Count -or $files.Count -ne 16) {
+if ($files.Count -ne $payload.Count -or $files.Count -ne 20) {
     throw 'MSIの収録ファイル数が配布対象と一致しません。'
 }
 foreach ($file in $payload) {
@@ -143,4 +143,4 @@ foreach ($directory in @('INSTALLFOLDER', 'ProgramsFolder', 'ExamplesFolder', 'L
         throw "空フォルダーの削除定義がありません: $directory"
     }
 }
-Write-Output "PASS: MSIの構成・16ファイル・埋込CAB・起動先・更新規則・日本語画面を確認しました: $Msi"
+Write-Output "PASS: MSIの構成・$($files.Count)ファイル・埋込CAB・起動先・更新規則・日本語画面を確認しました: $Msi"

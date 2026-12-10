@@ -16,8 +16,17 @@ public partial class MainWindow
     private bool launcherClosed;
     private Func<bool>? confirmLauncherReset;
     private LauncherHotkeyRegistration? launcherHotkeys;
+#if UWSC_WPF_VERIFICATION
     private IHotkeyBackend? launcherHotkeyBackendOverride;
     private string? launcherPositionSettingsPath;
+#endif
+
+    private string? LauncherPositionSettingsPath =>
+#if UWSC_WPF_VERIFICATION
+        launcherPositionSettingsPath;
+#else
+        null;
+#endif
 
     private bool CanEditLauncher => !commandLine && IsEnabled
         && cancellation is null && !recording.HasRecorder
@@ -29,7 +38,10 @@ public partial class MainWindow
         if (!commandLine)
         {
             launcherHotkeys = new LauncherHotkeyRegistration(
-                launcherHotkeyBackendOverride ?? new WindowHotkeyBackend(windowHandle));
+#if UWSC_WPF_VERIFICATION
+                launcherHotkeyBackendOverride ??
+#endif
+                new WindowHotkeyBackend(windowHandle));
             ReloadLauncher();
         }
 
@@ -180,7 +192,7 @@ public partial class MainWindow
         }
 
         launcherMenu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
-        var dialog = new LauncherPositionWindow(launcherPositionSettingsPath)
+        var dialog = new LauncherPositionWindow(LauncherPositionSettingsPath)
         {
             Owner = this
         };
@@ -192,7 +204,7 @@ public partial class MainWindow
         try
         {
             ApplicationLauncherSettings position =
-                await ApplicationLauncherSettings.LoadAsync(launcherPositionSettingsPath);
+                await ApplicationLauncherSettings.LoadAsync(LauncherPositionSettingsPath);
             // 読込み待機中のキー変更・モーダル表示・終了を反映します。
             if (!launcherClosed && Native.IsWindowEnabled(windowHandle)
                 && launcherHotkeys?.Accepts(id) == true)
