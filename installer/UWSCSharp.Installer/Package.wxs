@@ -39,6 +39,13 @@
             <RegistryValue Root="HKCU" Key="Software\UWSCSharp\Installer"
                            Name="AssociationSelected" Type="integer" Value="1" KeyPath="yes" />
           </Component>
+          <Component Id="WpfMixedModeRuntime" Guid="40F7AC86-E0FD-4B3D-8F7A-FE8C49384AFA">
+            <File Source="$(var.PayloadDirectory)/DirectWriteForwarder.dll" />
+            <File Source="$(var.PayloadDirectory)/System.Printing.dll" />
+            <File Source="$(var.PayloadDirectory)/ijwhost.dll" />
+            <RegistryValue Root="HKCU" Key="Software\UWSCSharp\Installer"
+                           Name="WpfMixedModeRuntime" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
           <Component Id="Guides" Guid="704E4474-9A49-4FE4-901C-15A18FEE2201">
             <File Source="$(var.PayloadDirectory)/LICENSE" />
             <File Source="$(var.PayloadDirectory)/release.json" />
@@ -87,6 +94,7 @@
     <Feature Id="Main" Title="UWSC#" Level="1" Display="expand">
       <ComponentRef Id="Application" />
       <ComponentRef Id="AssociationLauncher" />
+      <ComponentRef Id="WpfMixedModeRuntime" />
       <ComponentRef Id="Guides" />
       <ComponentRef Id="Examples" />
       <ComponentRef Id="Licenses" />
