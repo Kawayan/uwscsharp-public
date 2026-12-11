@@ -111,6 +111,8 @@ public sealed class DisplayIntegrationTests(ITestOutputHelper output)
             output.WriteLine(ReadCursorHistory(nativeAfter));
             Assert.Equal(x, mouseX.Number);
             Assert.Equal(y, mouseY.Number);
+            Assert.Equal((x, y), (after.X, after.Y));
+            Assert.Equal((x, y), (nativeAfter.X, nativeAfter.Y));
             Assert.NotEqual(0, AreDpiAwarenessContextsEqual(
                 expectedContext, GetThreadDpiAwarenessContext()));
         }
