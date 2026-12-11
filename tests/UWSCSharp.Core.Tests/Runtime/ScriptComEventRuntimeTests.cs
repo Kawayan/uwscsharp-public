@@ -176,6 +176,51 @@ public sealed class ScriptComEventRuntimeTests
     }
 
     [Fact]
+    public async Task ProviderCancellationDropsPendingNotificationAndKeepsRegistration()
+    {
+        var automation = new Automation();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var notificationCancellation = new CancellationTokenSource();
+        using var pause = new ScriptPauseControl();
+        var output = new ConcurrentQueue<string>();
+        Task run = new Interpreter(windows: automation).RunAsync("""
+            DIM obj=CREATEOLEOBJ("fixture")
+            OLEEVENT(obj,"Events","Changed","Changed")
+            SLEEP(100)
+            PROCEDURE Changed()
+                PRINT EVENT_PRM[0]
+            FEND
+            """, output.Enqueue, cancellation.Token,
+            new ScriptRunOptions([]) { PauseControl = pause });
+        try
+        {
+            await automation.Registered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            pause.Pause();
+            await WaitUntilPaused(pause);
+            var callback = automation.Callbacks["Changed"];
+            Task<IReadOnlyList<Value>> pending = callback(
+                [Value.Numeric(1)], notificationCancellation.Token).AsTask();
+            Assert.False(pending.IsCompleted);
+            notificationCancellation.Cancel();
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => pending.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal(notificationCancellation.Token, error.CancellationToken);
+            Assert.Empty(output);
+
+            Task<IReadOnlyList<Value>> next = callback([Value.Numeric(2)], default).AsTask();
+            pause.Resume();
+            await next.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(["2"], output);
+            Assert.False(run.IsCompleted);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        }
+    }
+
+    [Fact]
     public async Task SimultaneousCallbackAndHostWaitCancellationHasNoCleanupFailure()
     {
         var automation = new Automation();

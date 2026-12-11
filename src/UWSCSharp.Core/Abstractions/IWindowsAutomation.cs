@@ -27,6 +27,7 @@ public interface IWindowsAutomationSession : IAsyncDisposable
     /// <summary>
     /// COMイベントの通知処理を登録します。callbackがnullなら対象の全登録を解除します。
     /// </summary>
+    /// <remarks>callbackへ渡す取消トークンは、処理を始める前の通知を取り消します。</remarks>
     ValueTask SetComEventAsync(Value target, string? interfaceName,
         string? eventName, Func<IReadOnlyList<Value>, CancellationToken,
             ValueTask<IReadOnlyList<Value>>>? callback,
