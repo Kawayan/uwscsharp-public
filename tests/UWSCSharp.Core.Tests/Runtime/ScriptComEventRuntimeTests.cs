@@ -197,12 +197,13 @@ public sealed class ScriptComEventRuntimeTests
             await automation.Registered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             pause.Pause();
             await WaitUntilPaused(pause);
-            var callback = automation.Callbacks["Changed"];
+            Func<IReadOnlyList<Value>, CancellationToken, ValueTask<IReadOnlyList<Value>>> callback =
+                automation.Callbacks["Changed"];
             Task<IReadOnlyList<Value>> pending = callback(
                 [Value.Numeric(1)], notificationCancellation.Token).AsTask();
             Assert.False(pending.IsCompleted);
             notificationCancellation.Cancel();
-            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => pending.WaitAsync(TimeSpan.FromSeconds(2)));
             Assert.Equal(notificationCancellation.Token, error.CancellationToken);
             Assert.Empty(output);

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using UWSCSharp.Core;
@@ -262,7 +262,8 @@ public sealed class PowerShellTests
         {
             Commands = options ?? new WindowsCommandOptions()
         }.CreateSession();
-        using var timeout = token.CanBeCanceled ? null : new CancellationTokenSource(InvocationTimeout);
+        using CancellationTokenSource? timeout = token.CanBeCanceled ? null
+            : new CancellationTokenSource(InvocationTimeout);
         var elapsed = Stopwatch.StartNew();
         try
         {

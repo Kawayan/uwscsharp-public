@@ -803,7 +803,8 @@ public sealed class HtmlDocumentInteropTests
 
         Assert.Equal([3, 2, 1, 4], runtime.Released);
         Assert.Equal("release frame-3", Assert.Single(error.InnerExceptions).Message);
-        var secondary = Assert.IsType<AggregateException>(error.Data["UWSCSharp.CleanupErrors"]);
+        AggregateException secondary =
+            Assert.IsType<AggregateException>(error.Data["UWSCSharp.CleanupErrors"]);
         Assert.Equal("release frame-4", Assert.Single(secondary.InnerExceptions).Message);
         Value frame = await session.GetHtmlFrameAsync(
             new CallArguments([root, Value.Numeric(4)]), default);
