@@ -394,6 +394,54 @@ public sealed partial class ComReferenceMarshallingTests
     [Fact]
     [Trait("Category", "Headless")]
     [Trait("Priority", "Critical")]
+    public async Task VariantTypeOfOutArrayIsPreservedForResendAfterScriptVarWriteback()
+    {
+        using var fixture = new DispatchFixture();
+        int calls = 0;
+        fixture.Operation = (arguments, count, _) =>
+        {
+            Assert.Equal(1u, count);
+            if (calls++ == 0)
+            {
+                Assert.Equal(0x400c, Marshal.ReadInt16(arguments));
+                ComVariantValue.Write(new ComArrayValue(3, [-2], [-1], [1, 2]),
+                    Marshal.ReadIntPtr(arguments, 8));
+                return;
+            }
+
+            Assert.Equal(8195, Marshal.ReadInt16(arguments));
+            Array sent = Assert.IsAssignableFrom<Array>(
+                Marshal.GetObjectForNativeVariant(arguments));
+            Assert.Equal(-2, sent.GetLowerBound(0));
+            Assert.Equal(-1, sent.GetUpperBound(0));
+            Assert.Equal(42, sent.GetValue(-2));
+            Assert.Equal(2, sent.GetValue(-1));
+        };
+        List<string> output = [];
+        Exception? failure = await Record.ExceptionAsync(() =>
+            new Interpreter(windows: new WindowsAutomation(_ => { },
+                comRuntime: new Runtime(fixture))).RunAsync("""
+                    server=CREATEOLEOBJ("fixture")
+                    DIM values
+                    server.Change(VAR values)
+                    PRINT VARTYPE(values)
+                    Update(values[-2])
+                    PRINT VARTYPE(values)
+                    PRINT VARTYPE(values[-2])
+                    server.Change(values)
+                    PROCEDURE Update(VAR item)
+                        item="42"
+                    FEND
+                    """, output.Add));
+        Assert.Null(fixture.Failure);
+        Assert.Null(failure);
+        Assert.Equal(2, calls);
+        Assert.Equal(["8195", "8195", "258"], output);
+    }
+
+    [Fact]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
     public async Task VariantTypeCoercesDefaultMemberWithoutChangingTheObject()
     {
         using var fixture = new DispatchFixture { MemberId = 0 };

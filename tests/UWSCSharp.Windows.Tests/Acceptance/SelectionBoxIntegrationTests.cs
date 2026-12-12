@@ -668,6 +668,15 @@ public sealed class SelectionBoxIntegrationTests(ITestOutputHelper output)
             return true;
         }, 0);
         Assert.InRange(rows.Count, 1, 12);
+        using (var dpi = new PhysicalDpiScope())
+        {
+            Assert.True(Native.GetClientRect(window, out Native.Rect client));
+            var origin = new Native.Point(0, 0);
+            Assert.True(Native.ClientToScreen(window, ref origin));
+            Assert.True(Native.GetWindowRect(rows[0], out Native.Rect row));
+            Assert.Equal(row.Left - origin.X, origin.X + client.Right - row.Right);
+        }
+
         Native.SendMessageTimeoutW(window, 0x115, 7, 0, 2, 1000, out _);
         nint last = MessageBoxIntegrationTests.GetDlgItem(window, 0x5000 + rows.Count - 1);
         Assert.Equal("Item999", MessageBoxIntegrationTests.ReadText(last));

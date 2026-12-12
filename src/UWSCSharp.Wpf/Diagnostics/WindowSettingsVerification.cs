@@ -23,7 +23,8 @@ internal static class WindowSettingsVerification
         byte[]? previous = File.Exists(path) ? await File.ReadAllBytesAsync(path) : null;
         var checks = new List<string>();
         string? error = null;
-        var main = new MainWindow(false, confirmDiscard: () => true,
+        Func<bool> confirmDiscard = () => true;
+        var main = new MainWindow(false, confirmDiscard: () => confirmDiscard(),
             reportError: failure => throw failure);
         var access = new MainWindow.SettingsVerificationAccess(main);
         try
@@ -201,8 +202,8 @@ internal static class WindowSettingsVerification
 
             await Modal(async dialog =>
             {
-                WidthField(dialog).Text = "1000";
-                HeightField(dialog).Text = "700";
+                WidthField(dialog).Text = "1001";
+                HeightField(dialog).Text = "701";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
@@ -215,12 +216,12 @@ internal static class WindowSettingsVerification
             });
             main.UpdateLayout();
             saved = await ApplicationWindowSettings.LoadAsync();
-            Require(saved.MainSize is { WidthPixels: 1000, HeightPixels: 700 },
+            Require(saved.MainSize is { WidthPixels: 1001, HeightPixels: 701 },
                 "指定した物理寸法を保存");
             using (var physical = new PhysicalDpiScope())
             {
                 Require(Native.GetWindowRect(new WindowInteropHelper(main).Handle, out Native.Rect bounds)
-                    && bounds.Right - bounds.Left == 1000 && bounds.Bottom - bounds.Top >= 700,
+                    && bounds.Right - bounds.Left == 1001 && bounds.Bottom - bounds.Top >= 701,
                     "保存後に物理寸法を適用");
             }
 
@@ -239,7 +240,7 @@ internal static class WindowSettingsVerification
                 reopened.Show();
                 reopened.UpdateLayout();
                 Require(reopenedAccess.RequestedMainSize is
-                { WidthPixels: 1000, HeightPixels: 700 },
+                { WidthPixels: 1001, HeightPixels: 701 },
                     "新しい本体へ寸法を復元");
                 Require(reopened.MinWidth == 620 && reopened.SizeToContent == SizeToContent.Height,
                     "必要な操作幅と内容の自動高さを維持");
@@ -256,14 +257,14 @@ internal static class WindowSettingsVerification
                 var width = (TextBox)dialog.FindName("StopWidthPixels");
                 var height = (TextBox)dialog.FindName("StopHeightPixels");
                 width.Text = "0";
-                height.Text = "700";
+                height.Text = "701";
                 ClickSave(dialog);
                 await WaitUntil(() => Save(dialog).IsEnabled);
                 Require(dialog.IsVisible && Error(dialog).Text.Length > 0,
                     "停止画面の不正寸法を拒否");
                 Require((await ApplicationWindowSettings.LoadAsync()).StopSize is { WidthPixels: 500, HeightPixels: 300 },
                     "不正な停止寸法を保存しない");
-                width.Text = "1000";
+                width.Text = "1001";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
@@ -271,14 +272,14 @@ internal static class WindowSettingsVerification
             {
                 var width = (TextBox)dialog.FindName("StopWidthPixels");
                 var height = (TextBox)dialog.FindName("StopHeightPixels");
-                Require(width.Text == "1000" && height.Text == "700", "停止寸法を再読込み");
+                Require(width.Text == "1001" && height.Text == "701", "停止寸法を再読込み");
                 width.Text = "";
                 height.Text = "";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
             saved = await ApplicationWindowSettings.LoadAsync();
-            Require(saved.StopSize is { WidthPixels: 1000, HeightPixels: 700 },
+            Require(saved.StopSize is { WidthPixels: 1001, HeightPixels: 701 },
                 "停止寸法の空欄時に既存値を保持");
             checks.Add("stop-size-validation-save-and-empty-fields-preserve-value");
 
@@ -289,7 +290,7 @@ internal static class WindowSettingsVerification
             {
                 nint handle = new WindowInteropHelper(sizedStop).Handle;
                 Require(Native.GetWindowRect(handle, out Native.Rect bounds)
-                    && bounds.Right - bounds.Left == 1000 && bounds.Bottom - bounds.Top == 700,
+                    && bounds.Right - bounds.Left == 1001 && bounds.Bottom - bounds.Top == 701,
                     "停止画面へ物理寸法を適用");
                 sizedStop.SetSize(new ApplicationWindowSize(1, 1));
                 Require(sizedStop.StopPlaybackButton.IsEnabled
@@ -320,6 +321,108 @@ internal static class WindowSettingsVerification
             }
 
             checks.Add("editing-blocked-during-playback-and-restored-afterwards");
+
+            bool newTopmost = !saved.StayOnTop;
+            await Modal(async dialog =>
+            {
+                await new ApplicationWindowSettings(saved.StayOnTop,
+                    new ScriptDialogFont("Consolas", 13),
+                    new ApplicationWindowSize(842, 570),
+                    new ApplicationWindowSize(701, 405)).SaveAsync(path);
+                Choice(dialog).IsChecked = newTopmost;
+                ClickSave(dialog);
+                await WaitUntil(() => !dialog.IsVisible);
+            });
+            saved = await ApplicationWindowSettings.LoadAsync(path);
+            Require(saved.StayOnTop == newTopmost && IsTopmost(main) == newTopmost
+                && saved.DialogFont is { Family: "Consolas", SizePoints: 13 }
+                && saved.MainSize is { WidthPixels: 842, HeightPixels: 570 }
+                && saved.StopSize is { WidthPixels: 701, HeightPixels: 405 },
+                "最前面設定の変更時に別の書き込みによるフォントと寸法の更新を保持");
+            checks.Add("window-settings-save-preserves-external-edits");
+
+            var playback = new MainWindow.RecordingVerificationAccess(main);
+            const string source = "PRINT \"再生開始の確認\"";
+            playback.SetSource(source);
+            bool closeAttempted = false;
+            void CloseAtPlaybackStart(object sender, DependencyPropertyChangedEventArgs args)
+            {
+                if (args.NewValue is true)
+                {
+                    closeAttempted = true;
+                    access.OpenWindowSettings();
+                    main.Close();
+                }
+            }
+
+            int cancelled;
+            sizedStop.IsVisibleChanged += CloseAtPlaybackStart;
+            try
+            {
+                cancelled = await playback.PlayAsync();
+            }
+            finally
+            {
+                sizedStop.IsVisibleChanged -= CloseAtPlaybackStart;
+            }
+
+            Require(closeAttempted && cancelled == 130 && main.IsVisible
+                && playback.Source == source && playback.IsModified
+                && !sizedStop.IsVisible && access.CanEditWindowSettings
+                && !Application.Current.Windows.OfType<WindowSettingsWindow>().Any()
+                && !access.LogText.Contains("再生開始の確認", StringComparison.Ordinal),
+                "再生開始中の設定表示・終了を保留し、原稿を保持して停止する");
+            Require(await playback.PlayAsync() == 0
+                && access.LogText.Contains("再生開始の確認", StringComparison.Ordinal),
+                "開始中の取消後に同じ原稿を再実行する");
+            checks.Add("closing-during-playback-start-preserves-draft-and-allows-rerun");
+
+            string incoming = Path.Combine(Path.GetDirectoryName(receipt)!, "modal-incoming.uws");
+            await File.WriteAllTextAsync(incoming, "PRINT \"設定画面を閉じた後の実行\"");
+            var request = new InteractiveInstance.RunRequest(incoming, []);
+            await Modal(dialog =>
+            {
+                nint handle = new WindowInteropHelper(main).Handle;
+                Require(!Native.IsWindowEnabled(handle), "設定画面が本体を無効にする");
+                Require(!main.StartInteractiveLaunch(request)
+                    && !main.OpenInteractiveLaunch(incoming)
+                    && !main.OpenInteractiveLaunch(null)
+                    && playback.Source == source && playback.IsModified,
+                    "設定画面中に受け取った実行要求を拒否して原稿を保持する");
+                dialog.Close();
+                return Task.CompletedTask;
+            });
+            Require(main.StartInteractiveLaunch(request), "設定画面を閉じた後の実行要求を受理する");
+            await WaitUntil(() => access.CanEditWindowSettings);
+            Require(access.LogText.Contains("設定画面を閉じた後の実行", StringComparison.Ordinal),
+                "設定画面を閉じた後の実行結果を表示する");
+            checks.Add("settings-modal-defers-interactive-run-without-replacing-draft");
+
+            playback.SetSource(source);
+            using (var busy = new CancellationTokenSource())
+            {
+                confirmDiscard = () =>
+                {
+                    access.SetPlayback(busy);
+                    return true;
+                };
+                try
+                {
+                    Require(!main.StartInteractiveLaunch(request), "確認中に実行不可になった要求は拒否する");
+                    Require(playback.Source == source && playback.IsModified,
+                        "拒否した要求は原稿を置き換えない");
+                }
+                finally
+                {
+                    access.SetPlayback(null);
+                    confirmDiscard = () => true;
+                }
+            }
+            Require(main.StartInteractiveLaunch(request), "実行可能に戻れば要求を受付する");
+            await WaitUntil(() => access.CanEditWindowSettings);
+            Require(access.LogText.Contains("設定画面を閉じた後の実行", StringComparison.Ordinal),
+                "実行可能に戻った後の出力を表示する");
+            checks.Add("interactive-run-rechecks-availability-before-replacing-draft");
         }
         catch (Exception failure)
         {

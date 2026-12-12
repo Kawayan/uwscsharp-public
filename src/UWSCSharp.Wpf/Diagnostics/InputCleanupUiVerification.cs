@@ -115,7 +115,7 @@ internal static class InputCleanupUiVerification
 
     private static async Task VerifyRecordingRefreshAndCompletionAsync()
     {
-        var device = new Device();
+        var device = new RecordingDevice();
         var recording = new RecordingController(() => device, TimeSpan.FromSeconds(3));
         await using var screen = new Screen(initialCount: 0, recording: recording);
         screen.Record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -245,8 +245,10 @@ internal static class InputCleanupUiVerification
         }
     }
 
-    private sealed class Device : IRecordingDevice
+    internal sealed class RecordingDevice : IRecordingDevice
     {
+        internal const string Source = "PRINT \"検証用の記録結果\"";
+
         /// <summary>
         /// 検証用記録器の実行状態を返します。
         /// </summary>
@@ -280,7 +282,7 @@ internal static class InputCleanupUiVerification
         public string Stop()
         {
             IsRunning = false;
-            return "PRINT \"検証用の記録結果\"";
+            return Source;
         }
 
         /// <summary>

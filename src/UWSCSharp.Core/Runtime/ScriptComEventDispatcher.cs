@@ -6,17 +6,21 @@
 internal sealed class ScriptComEventDispatcher
 {
     private sealed class Request(Func<ValueTask<IReadOnlyList<Value>>> callback,
-        CancellationToken token)
+        CancellationToken token, CancellationToken notificationToken)
     {
         private int state;
         internal readonly TaskCompletionSource<IReadOnlyList<Value>> Completion =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal void CancelPending()
+        internal void CancelPending() => CancelPending(token);
+
+        internal void CancelNotification() => CancelPending(notificationToken);
+
+        private void CancelPending(CancellationToken reason)
         {
             if (Interlocked.CompareExchange(ref state, 2, 0) == 0)
             {
-                Completion.TrySetCanceled(token);
+                Completion.TrySetCanceled(reason);
             }
         }
 
@@ -30,6 +34,13 @@ internal sealed class ScriptComEventDispatcher
             try
             {
                 token.ThrowIfCancellationRequested();
+                // 通知元だけが取り消した場合は、登録元のスクリプトへ例外を送らない。
+                if (notificationToken.IsCancellationRequested)
+                {
+                    Completion.TrySetCanceled(notificationToken);
+                    return;
+                }
+
                 IReadOnlyList<Value> values = await callback()
                     .ConfigureAwait(WorkerThreadContext.IsCurrent);
                 token.ThrowIfCancellationRequested();
@@ -57,11 +68,14 @@ internal sealed class ScriptComEventDispatcher
     private bool closed;
 
     internal async ValueTask<IReadOnlyList<Value>> EnqueueAsync(
-        Func<ValueTask<IReadOnlyList<Value>>> callback, CancellationToken token)
+        Func<ValueTask<IReadOnlyList<Value>>> callback, CancellationToken token,
+        CancellationToken notificationToken = default)
     {
-        var request = new Request(callback, token);
+        var request = new Request(callback, token, notificationToken);
         using CancellationTokenRegistration registration = token.Register(
             static value => ((Request)value!).CancelPending(), request);
+        using CancellationTokenRegistration notificationRegistration = notificationToken.Register(
+            static value => ((Request)value!).CancelNotification(), request);
         lock (gate)
         {
             if (closed)

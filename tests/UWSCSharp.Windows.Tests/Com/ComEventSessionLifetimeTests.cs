@@ -35,6 +35,7 @@ public sealed class ComEventSessionLifetimeTests
         internal CancellationTokenSource? CancelAfterConnect;
         internal Action? OnConnect;
         internal Action<int>? OnDispose;
+        private NativeComEventHandler? notification;
         private int connections;
 
         internal void Record(string name)
@@ -52,7 +53,30 @@ public sealed class ComEventSessionLifetimeTests
         public object GetActive(string name) => throw new NotSupportedException();
 
         public object? Invoke(object target, string name,
-            object?[] arguments, bool assign) => 0;
+            object?[] arguments, bool assign)
+        {
+            if (name != "Fire")
+            {
+                return 0;
+            }
+
+            nint variant = Marshal.AllocCoTaskMem(28);
+            try
+            {
+                Marshal.Copy(new byte[24], 0, variant, 24);
+                nint value = variant + 24;
+                Marshal.WriteInt32(value, checked((int)Assert.IsType<double>(arguments[0])));
+                Marshal.WriteInt16(variant, 0x4003); // VT_BYREF | VT_I4
+                Marshal.WriteIntPtr(variant, 8, value);
+                var parameters = new DISPPARAMS { cArgs = 1, rgvarg = variant };
+                notification!(ref parameters);
+                return Marshal.ReadInt32(value);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(variant);
+            }
+        }
 
         public void Release(object target) => Record("release");
 
@@ -67,6 +91,7 @@ public sealed class ComEventSessionLifetimeTests
             }
 
             CancelAfterConnect?.Cancel();
+            notification = callback;
             return new Connection(this, ++connections,
                 Failures.Count > 0 ? Failures.Dequeue() : null);
         }
@@ -311,6 +336,60 @@ public sealed class ComEventSessionLifetimeTests
         ValueTask Register(object owner) => session.SetScriptEventAsync(owner, target,
             "Events", "Changed", (arguments, _) => ValueTask.FromResult(arguments),
             default, default);
+    }
+
+    [Fact]
+    public async Task DisconnectAndReregisterWhileCallbackWaitsOnSta()
+    {
+        var runtime = new Runtime();
+        await using var session = new ComSession(runtime);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Value target = await session.CreateAsync("fixture", false, timeout.Token);
+        object previousOwner = new();
+        object nextOwner = new();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await session.SetScriptEventAsync(previousOwner, target, "Events", "Changed",
+            async (values, _) =>
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(timeout.Token);
+                Assert.Equal(1, Assert.Single(values).Number);
+                return [Value.Numeric(41)];
+            }, default, timeout.Token);
+
+        Task<Value> firing = session.InvokeAsync(target, "Fire", [Value.Numeric(1)], null,
+            timeout.Token).AsTask();
+        int nextNotifications = 0;
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            Assert.Equal(1, await session.DisconnectEventsAsync(target, timeout.Token));
+            await session.SetScriptEventAsync(nextOwner, target, "Events", "Changed",
+                (values, _) =>
+                {
+                    Assert.Equal(2, Assert.Single(values).Number);
+                    nextNotifications++;
+                    return ValueTask.FromResult<IReadOnlyList<Value>>([Value.Numeric(42)]);
+                }, default, timeout.Token);
+            await session.DisconnectEventOwnerAsync(previousOwner);
+            Assert.False(firing.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await firing;
+        }
+
+        Assert.Equal(41, (await firing).Number);
+        Value next = await session.InvokeAsync(target, "Fire", [Value.Numeric(2)], null,
+            timeout.Token);
+        Assert.Equal(42, next.Number);
+        Assert.Equal(1, nextNotifications);
+        await session.DisconnectEventOwnerAsync(nextOwner);
+        Assert.Equal(["create", "connect", "disconnect-1", "connect", "disconnect-2"],
+            runtime.Events);
+        Assert.Single(runtime.Threads.Distinct());
     }
 
     [Fact]

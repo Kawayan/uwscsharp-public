@@ -363,6 +363,225 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "SandboxOnly")]
+    public async Task ScheduledTriggerDuringDiscardPromptPreservesDraft(bool timed)
+    {
+        Assert.Equal("WDAGUtilityAccount", Environment.UserName);
+        var fixture = AssociationLaunchFixture.Create(output.WriteLine);
+        string settings = UWSCSharp.Wpf.ApplicationInfo.SettingsPath("schedule.json");
+        byte[]? previous = File.Exists(settings) ? await File.ReadAllBytesAsync(settings) : null;
+        Exception? primary = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(timed ? 130 : 45));
+            CancellationToken token = deadline.Token;
+            string scheduled = Path.Combine(fixture.AppDirectory, "scheduled.uws");
+            string ready = Path.Combine(fixture.AppDirectory, "schedule.ready");
+            string release = Path.Combine(fixture.AppDirectory, "schedule.go");
+            string complete = Path.Combine(fixture.AppDirectory, "schedule.complete");
+            string incoming = Path.Combine(fixture.AppDirectory, "incoming.uws");
+            string unexpected = Path.Combine(fixture.AppDirectory, "unexpected.txt");
+            await File.WriteAllTextAsync(scheduled, """
+                DIM f=FOPEN("schedule.ready",F_WRITE8)
+                FPUT(f,STATUS(GETID(GET_THISUWSC_WIN),ST_PROCESS))
+                FCLOSE(f)
+                WHILE !FOPEN("schedule.go",F_EXISTS)
+                    SLEEP(0.03)
+                WEND
+                f=FOPEN("schedule.complete",F_WRITE8)
+                FCLOSE(f)
+                """, Encoding.UTF8, token);
+            await File.WriteAllTextAsync(incoming,
+                "DIM f=FOPEN(\"unexpected.txt\",F_WRITE8)\nFCLOSE(f)", Encoding.UTF8, token);
+            DateTime earliest = DateTime.Now.AddSeconds(25);
+            DateTime scheduledAt = earliest.AddTicks(-(earliest.Ticks % TimeSpan.TicksPerMinute))
+                .AddMinutes(1);
+            UWSCSharp.Wpf.SchedulerCondition condition = timed
+                ? new UWSCSharp.Wpf.SchedulerOneShotCondition(DateOnly.FromDateTime(scheduledAt),
+                    TimeOnly.FromDateTime(scheduledAt))
+                : new UWSCSharp.Wpf.SchedulerWindowCondition("UWSC#", "#32770");
+            if (timed)
+            {
+                output.WriteLine($"scheduled-local-time={scheduledAt:O}");
+            }
+
+            var entry = new UWSCSharp.Wpf.SchedulerEntry(Guid.NewGuid(), "未保存確認",
+                scheduled, [], UWSCSharp.Wpf.SchedulerExecutionMode.SameProcess,
+                condition, fixture.AppDirectory);
+            UWSCSharp.Wpf.SchedulerSettingsStore.Save(settings,
+                new UWSCSharp.Wpf.SchedulerSettings([entry], enabled: true),
+                UWSCSharp.Wpf.SchedulerSettingsStore.Load(settings).Revision);
+
+            Process owner = fixture.StartEditor("--single-instance");
+            nint main = await FindMainWindowAsync(owner, token);
+            AssociationEditorIsolationTests.EditorSnapshot before =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, draft: "PRINT 123",
+                    expand: true, token: token);
+            Assert.False(File.Exists(ready));
+
+            Process sender = fixture.StartEditor("--single-instance", "--run", incoming);
+            nint yes = await WaitForDiscardButtonAsync(main, owner.Id, 6, token);
+            while (!File.Exists(ready))
+            {
+                Assert.False(owner.HasExited || sender.HasExited);
+                await Task.Delay(25, token);
+            }
+            Assert.Equal(owner.Id, await ProcessReceiptReader.ReadPidAsync(ready, token));
+            Assert.True(Native.IsWindow(yes));
+            Assert.True(Native.PostMessageW(yes, 0xf5, 0, 0));
+            await sender.WaitForExitAsync(token);
+            Assert.Equal(1, sender.ExitCode);
+
+            await File.WriteAllTextAsync(release, "", token);
+            while (!File.Exists(complete))
+            {
+                Assert.False(owner.HasExited);
+                await Task.Delay(25, token);
+            }
+            Assert.False(File.Exists(unexpected));
+            AssociationEditorIsolationTests.EditorSnapshot after =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, token: token);
+            Assert.Equal(before.Source, after.Source);
+            Assert.Equal(before.File, after.File);
+            Assert.Equal(before.Output, after.Output);
+            output.WriteLine("discard-prompt-triggered-scheduled-script-and-preserved-draft");
+            if (timed)
+            {
+                Assert.True(Native.PostMessageW(main, 0x10, 0, 0));
+                await AnswerDiscardAsync(main, owner.Id, accept: true, token);
+                await owner.WaitForExitAsync(token);
+                Assert.Equal(0, owner.ExitCode);
+                using var successor = UWSCSharp.Wpf.SchedulerMonitorLease.TryAcquire();
+                Assert.NotNull(successor);
+                output.WriteLine("owner-closed-normally-and-released-scheduler-monitor");
+            }
+        }
+        catch (Exception error)
+        {
+            primary = error;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await fixture.CleanupAsync(primary);
+            }
+            finally
+            {
+                if (previous is null)
+                {
+                    File.Delete(settings);
+                }
+                else
+                {
+                    await File.WriteAllBytesAsync(settings, previous);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SandboxOnly")]
+    public async Task SettingsModalRejectsSingleInstanceRequestsUntilClosed()
+    {
+        Assert.Equal("WDAGUtilityAccount", Environment.UserName);
+        var fixture = AssociationLaunchFixture.Create(output.WriteLine);
+        Exception? primary = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            CancellationToken token = deadline.Token;
+            const string filename = "modal-incoming.uws";
+            string script = Path.Combine(fixture.AppDirectory, filename);
+            string receipt = Path.Combine(fixture.AppDirectory, "modal-result.txt");
+            await File.WriteAllTextAsync(script, """
+                DIM f=FOPEN("modal-result.txt",F_WRITE8)
+                FPUT(f,PARAM_STR[0])
+                FCLOSE(f)
+                """, Encoding.UTF8, token);
+
+            Process owner = fixture.StartEditor("--single-instance");
+            nint main = await FindMainWindowAsync(owner, token);
+            AssociationEditorIsolationTests.EditorSnapshot before =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, draft: "PRINT 123",
+                    expand: true, token: token);
+            Task modalInvocation = AssociationEditorIsolationTests.SnapshotAsync(main,
+                token: token, invokeButton: "WindowSettingsButton");
+            nint modal = 0;
+            while (modal == 0)
+            {
+                Assert.False(owner.HasExited);
+                Native.EnumWindows((window, _) =>
+                {
+                    if (Native.GetWindow(window, 4) != main || !Native.IsWindowVisible(window))
+                    {
+                        return true;
+                    }
+
+                    var title = new StringBuilder(128);
+                    Native.GetWindowTextW(window, title, title.Capacity);
+                    if (title.ToString() != "本体設定")
+                    {
+                        return true;
+                    }
+
+                    modal = window;
+                    return false;
+                }, 0);
+                if (modal == 0)
+                {
+                    await Task.Delay(25, token);
+                }
+            }
+
+            Assert.False(Native.IsWindowEnabled(main));
+            Process blockedOpen = fixture.StartEditor("--single-instance", filename);
+            await blockedOpen.WaitForExitAsync(token);
+            Assert.Equal(1, blockedOpen.ExitCode);
+            Process blockedRun = fixture.StartEditor("--single-instance", "--run", filename, "blocked");
+            await blockedRun.WaitForExitAsync(token);
+            Assert.Equal(1, blockedRun.ExitCode);
+            Assert.False(File.Exists(receipt));
+            Assert.True(Native.IsWindowVisible(modal));
+
+            Assert.True(Native.PostMessageW(modal, 0x10, 0, 0));
+            while (!Native.IsWindowEnabled(main))
+            {
+                await Task.Delay(25, token);
+            }
+            await modalInvocation.WaitAsync(token);
+            Assert.Equal(before, await AssociationEditorIsolationTests.SnapshotAsync(main, token: token));
+
+            Process accepted = fixture.StartEditor("--single-instance", "--run", filename, "accepted");
+            await AnswerDiscardAsync(main, owner.Id, accept: true, token);
+            await accepted.WaitForExitAsync(token);
+            Assert.Equal(0, accepted.ExitCode);
+            while (!File.Exists(receipt)
+                || !(await AssociationEditorIsolationTests.SnapshotAsync(main, token: token))
+                    .Status.StartsWith("実行が完了しました", StringComparison.Ordinal))
+            {
+                Assert.False(owner.HasExited);
+                await Task.Delay(25, token);
+            }
+
+            Assert.Equal("accepted", (await File.ReadAllTextAsync(receipt, token)).Trim());
+            Assert.Equal(main, await FindMainWindowAsync(owner, token));
+        }
+        catch (Exception error)
+        {
+            primary = error;
+            throw;
+        }
+        finally
+        {
+            await fixture.CleanupAsync(primary);
+        }
+    }
+
     [Fact]
     [Trait("Category", "SandboxOnly")]
     public async Task WpfExecutableRegistersAndRemovesLogonStartup()
@@ -870,7 +1089,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("--verify-runtime", 16, false)]
+    [InlineData("--verify-runtime", 17, false)]
     [InlineData("--verify-recording-os", 4, true)]
     [InlineData("--verify-tray", 10, true)]
     public async Task WpfRuntimeVerifiesRecordingFailureAndRecovery(
@@ -891,7 +1110,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
     [Fact]
     [Trait("Category", "SandboxOnly")]
     public Task WindowSettingsSaveAndApplyToMainWindow()
-        => VerifyAsync("--verify-window-settings", 13, true, false);
+        => VerifyAsync("--verify-window-settings", 17, true, false);
 
     [Fact]
     [Trait("Category", "SandboxOnly")]

@@ -34,8 +34,9 @@ public sealed class SchedulerSameProcessTests(ITestOutputHelper output)
             Assert.Equal(7, root.GetProperty("completed").GetInt32());
             string[] checks = [.. root.GetProperty("checks").EnumerateArray()
                 .Select(item => item.GetString()!)];
-            Assert.Equal(42, checks.Length);
+            Assert.Equal(44, checks.Length);
             Assert.Contains("scheduled-system-power-routing", checks);
+            Assert.Contains("scheduled-run-during-confirmation-rejects-interactive-run", checks);
             Assert.Contains("transferred-run-blocked-without-discard-during-scheduled-playback", checks);
             Assert.Equal(checks.Length, checks.Distinct().Count());
             output.WriteLine(string.Join(Environment.NewLine, checks));

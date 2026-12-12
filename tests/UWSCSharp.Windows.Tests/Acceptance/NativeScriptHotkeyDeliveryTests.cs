@@ -175,39 +175,46 @@ public sealed class NativeScriptHotkeyDeliveryTests
         }
     }
 
-    [Fact]
-    public Task NativePressDuringModifierSnapshotCompletesCombination() =>
-        CheckNativeTransitionDuringSnapshotAsync(release: false);
+    [Theory]
+    [InlineData(0xA2, 0xA3, 0xA0)]
+    [InlineData(0xA3, 0xA4, 0xA1)]
+    [InlineData(0xA1, 0xA2, 0xA3)]
+    public Task NativePressDuringModifierSnapshotCompletesCombination(
+        ushort transitioningKey, ushort nextSample, ushort completingKey) =>
+        CheckNativeTransitionDuringSnapshotAsync(
+            transitioningKey, nextSample, completingKey, release: false);
 
-    [Fact]
-    public Task NativeReleaseDuringModifierSnapshotClearsSampledKey() =>
-        CheckNativeTransitionDuringSnapshotAsync(release: true);
+    [Theory]
+    [InlineData(0xA2, 0xA3, 0xA0)]
+    [InlineData(0xA3, 0xA4, 0xA1)]
+    [InlineData(0xA1, 0xA2, 0xA3)]
+    public Task NativeReleaseDuringModifierSnapshotClearsSampledKey(
+        ushort transitioningKey, ushort nextSample, ushort completingKey) =>
+        CheckNativeTransitionDuringSnapshotAsync(
+            transitioningKey, nextSample, completingKey, release: true);
 
     private static async Task CheckNativeTransitionDuringSnapshotAsync(
-        bool release)
+        ushort transitioningKey, ushort nextSample, ushort completingKey, bool release)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
         await using PumpedControlFixture fixture =
             await PumpedControlFixture.CreateAsync(_ => { });
         await UiInputDriver.ActivateAsync(fixture.Root);
-        var backend = new SnapshotTransitionBackend(release);
+        var backend = new SnapshotTransitionBackend(transitioningKey, nextSample, release);
         await using var source = new WindowsScriptHotkeySource(
             new NativeScriptHotkeyPlatform(backend));
-        const ushort shift = 0xA0;
         var received = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        Assert.Equal(0, Native.GetAsyncKeyState(shift) & 0x8000);
-        Assert.Equal(0, Native.GetAsyncKeyState(
-            SnapshotTransitionBackend.Control) & 0x8000);
+        Assert.Equal(0, Native.GetAsyncKeyState(completingKey) & 0x8000);
+        Assert.Equal(0, Native.GetAsyncKeyState(transitioningKey) & 0x8000);
         try
         {
             if (release)
             {
-                Send(SnapshotTransitionBackend.Control, false);
+                Send(transitioningKey, false);
                 using var deadline = new CancellationTokenSource(
                     TimeSpan.FromSeconds(5));
-                while ((Native.GetAsyncKeyState(
-                    SnapshotTransitionBackend.Control) & 0x8000) == 0)
+                while ((Native.GetAsyncKeyState(transitioningKey) & 0x8000) == 0)
                 {
                     await Task.Delay(10, deadline.Token);
                 }
@@ -217,12 +224,12 @@ public sealed class NativeScriptHotkeyDeliveryTests
                 () => received.TrySetResult()));
             Assert.True(backend.TransitionObserved);
             Assert.False(received.Task.IsCompleted);
-            Send(shift, false);
+            Send(completingKey, false);
             if (release)
             {
                 await Task.Delay(300);
                 Assert.False(received.Task.IsCompleted);
-                Send(SnapshotTransitionBackend.Control, false);
+                Send(transitioningKey, false);
             }
 
             await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -233,19 +240,19 @@ public sealed class NativeScriptHotkeyDeliveryTests
         {
             try
             {
-                Send(shift, true);
+                Send(completingKey, true);
             }
             finally
             {
-                Send(SnapshotTransitionBackend.Control, true);
+                Send(transitioningKey, true);
             }
         }
     }
 
-    private sealed class SnapshotTransitionBackend(bool release)
+    private sealed class SnapshotTransitionBackend(
+        ushort transitioningKey, ushort nextSample, bool release)
         : IModifierHookBackend
     {
-        internal const ushort Control = 0xA2;
         private readonly NativeModifierHookBackend native = new();
         private ModifierHookProcedure? observedProcedure;
         private bool sampling;
@@ -263,7 +270,7 @@ public sealed class NativeScriptHotkeyDeliveryTests
                 nint result = procedure(code, message, data);
                 if (sampling && code == 0
                     && message == (release ? 0x101u : 0x100u)
-                    && Marshal.ReadInt32(data) == Control)
+                    && Marshal.ReadInt32(data) == transitioningKey)
                 {
                     TransitionObserved = true;
                 }
@@ -282,13 +289,13 @@ public sealed class NativeScriptHotkeyDeliveryTests
 
         public bool IsPressed(int key)
         {
-            if (key == 0xA3)
+            if (key == nextSample)
             {
-                // 左Ctrlの採取後、次のキーを読む間に実フックへ入力を届けます。
+                // 対象キーの採取後、次のキーを読む間に実フックへ入力を届けます。
                 sampling = true;
                 try
                 {
-                    Send(Control, release);
+                    Send(transitioningKey, release);
                     long start = Stopwatch.GetTimestamp();
                     while (!TransitionObserved && Stopwatch.GetElapsedTime(start)
                         < TimeSpan.FromSeconds(5))

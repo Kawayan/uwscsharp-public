@@ -60,6 +60,13 @@ internal static class PublicInputCleanupVerification
         var errors = new List<Exception>();
         using var finishRecovery = new ManualResetEventSlim();
         int discards = 0;
+        int recordingStarts = 0;
+        var recorder = new InputCleanupUiVerification.RecordingDevice();
+        var recording = new RecordingController(() =>
+        {
+            recordingStarts++;
+            return recorder;
+        }, TimeSpan.FromSeconds(3));
         WindowsSelectiveInputCleanup? cleanup = null;
         var window = new MainWindow(false, confirmDiscard: () =>
         {
@@ -67,6 +74,8 @@ internal static class PublicInputCleanupVerification
             return true;
         },
             reportError: errors.Add,
+            recordingController: recording,
+            copyRecordingText: static _ => { },
             confirmPendingCleanupExit: verifyExitDialog ? null : static () => true,
             windowsAutomationFactory: shared =>
             {
@@ -131,6 +140,7 @@ internal static class PublicInputCleanupVerification
             Require(!await sender.RequestOpenAsync(null, request)
                 && editor.Text == "PRINT 123" && discards == 0,
                 "未回収中は原稿を保持して単一起動の実行要求を拒否");
+            await VerifyBlockedRecordingAndDropAsync();
             hooks[0].FinishRecovery = finishRecovery;
             try
             {
@@ -141,6 +151,7 @@ internal static class PublicInputCleanupVerification
                 Require(!await sender.RequestOpenAsync(null, request)
                     && editor.Text == "PRINT 123" && discards == 0,
                     "再回収の途中も原稿を保持して実行要求を拒否");
+                await VerifyBlockedRecordingAndDropAsync();
             }
             finally
             {
@@ -162,6 +173,18 @@ internal static class PublicInputCleanupVerification
             await WaitAsync(() => ((TextBox)window.FindName("Output")).Text
                 .Contains("回収後の実行") && play.IsEnabled);
             Require(!listener.IsCompleted, "拒否と受付の応答後もパイプを維持");
+
+            await File.WriteAllTextAsync(transferScript, "PRINT \"回収後のドロップ\"");
+            Require(await window.RunDroppedScriptAsync(transferScript) == 0
+                && ((TextBox)window.FindName("Output")).Text.Contains("回収後のドロップ"),
+                "回収後にドロップで読み込んだスクリプトを実行");
+            record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => recorder.IsRunning && recording.IsRunning);
+            FindButton("StopButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(() => !recording.HasRecorder
+                && editor.Text == InputCleanupUiVerification.RecordingDevice.Source);
+            Require(recordingStarts == 1 && errors.Count == 1,
+                "回収後に記録を開始して正常に停止");
 
             int pendingAfterRecovery = cleanup.PendingCount;
             bool exitDialogAccepted = false;
@@ -197,8 +220,18 @@ internal static class PublicInputCleanupVerification
                 starts_restored = true,
                 transferred_run_blocked_and_restored = true,
                 named_pipe = true,
-                transferred_run_blocked_during_recovery = true
+                transferred_run_blocked_during_recovery = true,
+                drop_and_recording_blocked_and_restored = true
             });
+
+            async Task VerifyBlockedRecordingAndDropAsync()
+            {
+                record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(await window.RunDroppedScriptAsync(transferScript) is null
+                    && !recording.HasRecorder && recordingStarts == 0
+                    && editor.Text == "PRINT 123" && discards == 0,
+                    "未回収と再回収の途中に記録・ドロップを拒否し、原稿を保持");
+            }
         }
         finally
         {

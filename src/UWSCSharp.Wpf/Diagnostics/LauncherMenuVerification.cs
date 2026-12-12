@@ -432,7 +432,11 @@ internal static class LauncherMenuVerification
                 menu.IsOpen = false;
             }
             checks.Add("position-hotkey-reloads-ini-and-places-menu");
-            foreach ((int x, int y) in new[] { (-10000, -10000), (10000, 10000) })
+            foreach ((int x, int y) in new[]
+            {
+                (-10000, -10000), (10000, 10000),
+                (int.MinValue, int.MaxValue), (int.MaxValue, int.MinValue)
+            })
             {
                 await new ApplicationLauncherSettings(x, y).SaveAsync(ini);
                 await access.OpenFromHotkeyAsync(id);

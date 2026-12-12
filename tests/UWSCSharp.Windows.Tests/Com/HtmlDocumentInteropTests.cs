@@ -502,6 +502,51 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Fact]
+    public async Task IeSetSourceCanReplaceATableAfterMshtmlRejectsItsChildElements()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc=CREATEOLEOBJ("htmlfile")
+            doc.write("<table><tbody><tr><td>before</td></tr></tbody></table><p>original</p>")
+            doc.close()
+            win=doc.parentWindow
+            PRINT IESETSRC(win,"<tr><td>row change</td></tr>","TR")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<td>cell change</td>","TD")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<tbody><tr><td>body change</td></tr></tbody>","TBODY")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<table><tr><td>table change</td></tr></table>","TABLE")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<span>next</span>","P")
+            PRINT IEGETDATA(win,"TAG=SPAN",1)
+            """, output.Add);
+
+        Assert.Equal(["0", "before", "0", "before", "0", "before",
+            "1", "table change", "1", "next"], output);
+    }
+
+    [Fact]
+    public async Task IeSetSourceWithEmptyMarkupRemovesTheTagAndRenumbersMatches()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc=CREATEOLEOBJ("htmlfile")
+            doc.write("<p>first</p><p>second</p><p>third</p>")
+            doc.close()
+            win=doc.parentWindow
+            PRINT IESETSRC(win,"","P",2)
+            PRINT IEGETDATA(win,"TAG=P",2)
+            PRINT VARTYPE(IEGETSRC(win,"P",3))
+            PRINT IESETSRC(win,"<span>new</span>","P",2)
+            PRINT IEGETDATA(win,"TAG=P",1)
+            PRINT IEGETDATA(win,"TAG=SPAN",1)
+            """, output.Add);
+
+        Assert.Equal(["1", "third", "0", "1", "first", "new"], output);
+    }
+
+    [Fact]
     public async Task IeSetSourceUpdatesFollowingTagAndFormLookups()
     {
         var output = new List<string>();
@@ -685,6 +730,28 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReleasesMatchingFrameWhenLookupCancels(bool byName)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new DeepFrameRuntime(8, cancellation, cancelOnName: byName);
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+        Value selector = byName ? Value.String("frame-4") : Value.Numeric(4);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, selector]),
+                cancellation.Token).AsTask());
+
+        Assert.Equal([4, 3, 2, 1], runtime.Released);
+        Value count = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(-1)]), default);
+        Assert.Equal(Value.Numeric(9), count);
+    }
+
+    [Theory]
     [InlineData("IEGETFRAME(Probe())")]
     [InlineData("IEGETFRAME(Probe(),)")]
     public async Task IeGetFrameRejectsMissingSelectorBeforeEvaluatingTarget(
@@ -703,8 +770,50 @@ public sealed class HtmlDocumentInteropTests
         Assert.Empty(printed);
     }
 
-    private sealed class DeepFrameRuntime(
-        int depth, CancellationTokenSource? cancellation = null) : IComRuntime
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReleasesMatchingFrameWhenCleanupCancels()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new DeepFrameRuntime(8, cancellation, cancelOnRelease: true);
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, Value.Numeric(4)]),
+                cancellation.Token).AsTask());
+
+        Assert.Equal([3, 2, 1, 4], runtime.Released);
+        Value frame = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(4)]), default);
+        Assert.Equal(ValueKind.Object, frame.Kind);
+    }
+
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReportsBothFailuresWhenCleanupOfMatchingFrameAlsoFails()
+    {
+        var runtime = new DeepFrameRuntime(8, failuresOnRelease: new HashSet<int> { 3, 4 });
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+
+        AggregateException error = await Assert.ThrowsAsync<AggregateException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, Value.Numeric(4)]),
+                default).AsTask());
+
+        Assert.Equal([3, 2, 1, 4], runtime.Released);
+        Assert.Equal("release frame-3", Assert.Single(error.InnerExceptions).Message);
+        AggregateException secondary =
+            Assert.IsType<AggregateException>(error.Data["UWSCSharp.CleanupErrors"]);
+        Assert.Equal("release frame-4", Assert.Single(secondary.InnerExceptions).Message);
+        Value frame = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(4)]), default);
+        Assert.Equal(ValueKind.Object, frame.Kind);
+    }
+
+    private sealed class DeepFrameRuntime(int depth,
+        CancellationTokenSource? cancellation = null, bool cancelOnName = false,
+        bool cancelOnRelease = false, HashSet<int>? failuresOnRelease = null) : IComRuntime
     {
         private sealed record Frame(int Depth);
 
@@ -716,7 +825,17 @@ public sealed class HtmlDocumentInteropTests
 
         public void Release(object target)
         {
-            Released.Add(Assert.IsType<Frame>(target).Depth);
+            int level = Assert.IsType<Frame>(target).Depth;
+            Released.Add(level);
+            if (cancelOnRelease && level == 3)
+            {
+                cancellation?.Cancel();
+            }
+
+            if (failuresOnRelease?.Remove(level) == true)
+            {
+                throw new InvalidOperationException($"release frame-{level}");
+            }
         }
 
         public object? Invoke(object target, string name,
@@ -728,6 +847,7 @@ public sealed class HtmlDocumentInteropTests
                 "document" or "frames" => frame,
                 "length" => frame.Depth < depth ? 1 : 0,
                 "item" => AcquireFrame(frame.Depth + 1),
+                "name" => ReadFrameName(frame.Depth),
                 _ => throw new InvalidOperationException(name)
             };
         }
@@ -735,12 +855,22 @@ public sealed class HtmlDocumentInteropTests
         private ComVariantValue AcquireFrame(int level)
         {
             var frame = new Frame(level);
-            if (level == 4)
+            if (level == 4 && !cancelOnName && !cancelOnRelease)
             {
                 cancellation?.Cancel();
             }
 
             return new ComVariantValue(9, frame) { Acquisitions = [frame] };
+        }
+
+        private string ReadFrameName(int level)
+        {
+            if (level == 4 && cancelOnName)
+            {
+                cancellation?.Cancel();
+            }
+
+            return $"frame-{level}";
         }
     }
 
@@ -1060,6 +1190,29 @@ public sealed class HtmlDocumentInteropTests
             ["head", "0", "right", "last", "0", "1", "1", "1", "1",
                 "0", "0", "0"],
             output);
+    }
+
+    [Fact]
+    public async Task IeGetDataSelectsNestedTablesWithoutCountingTheirRowsInTheOuterTable()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc = CREATEOLEOBJ("htmlfile")
+            doc.write("<table id='outer'><tr><td><table id='inner'>")
+            doc.write("<tr><td>inner first</td><td>inner second</td></tr></table></td><td>outer first</td></tr>")
+            doc.write("<tr><td>outer last</td></tr></table><table><tr><td>sibling</td></tr></table>")
+            doc.close()
+            win = doc.parentWindow
+            PRINT IEGETDATA(win, "TAG=TABLE", 1, 1, 2)
+            PRINT IEGETDATA(win, "TAG=TABLE", "ID=outer", 2, 1)
+            PRINT VARTYPE(IEGETDATA(win, "TAG=TABLE", 1, 3, 1))
+            PRINT IEGETDATA(win, "TAG=TABLE", 2, 1, 1)
+            PRINT IEGETDATA(win, "TAG=TABLE", "ID=inner", 1, 2)
+            PRINT IEGETDATA(win, "TAG=TABLE", 3, 1, 1)
+            """, output.Add);
+
+        Assert.Equal(["outer first", "outer last", "0",
+            "inner first", "inner second", "sibling"], output);
     }
 
     [Fact]

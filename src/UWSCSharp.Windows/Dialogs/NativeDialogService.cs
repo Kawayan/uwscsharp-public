@@ -327,8 +327,10 @@ internal sealed partial class NativeDialogService : IAsyncDisposable
                 var info = new Native.MonitorInfo { Size = (uint)Marshal.SizeOf<Native.MonitorInfo>() };
                 Check(Native.GetMonitorInfoW(monitor, ref info));
                 Native.Rect work = info.Work;
-                nint handle = Native.CreateWindowExW(1, service.className, appearance.Title,
-                    0x80c80000, x ?? work.Left, y ?? work.Top, 100, 100,
+                const uint style = 0x80c80000;
+                const uint extendedStyle = 1;
+                nint handle = Native.CreateWindowExW(extendedStyle, service.className, appearance.Title,
+                    style, x ?? work.Left, y ?? work.Top, 100, 100,
                     parent, 0, service.instance, GCHandle.ToIntPtr(self));
                 Check(handle != 0);
                 uint dpi = Native.GetDpiForWindow(handle);
@@ -388,7 +390,7 @@ internal sealed partial class NativeDialogService : IAsyncDisposable
                 }
 
                 var bounds = new Native.Rect { Right = width, Bottom = contentHeight + panelHeight + padding };
-                Check(AdjustWindowRectEx(ref bounds, 0x80c80000, false, 1));
+                Check(AdjustWindowRectExForDpi(ref bounds, style, false, extendedStyle, dpi));
                 int outerWidth = bounds.Right - bounds.Left;
                 int outerHeight = bounds.Bottom - bounds.Top;
                 int left = x ?? work.Left + (workWidth - outerWidth) / 2;

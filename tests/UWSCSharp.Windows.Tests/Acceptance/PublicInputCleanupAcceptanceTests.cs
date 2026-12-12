@@ -122,6 +122,7 @@ public sealed class PublicInputCleanupAcceptanceTests(ITestOutputHelper output)
                 Assert.True(check.GetProperty("transferred_run_blocked_during_recovery").GetBoolean());
                 Assert.True(check.GetProperty("diagnostic_preserved").GetBoolean());
                 Assert.True(check.GetProperty("starts_restored").GetBoolean());
+                Assert.True(check.GetProperty("drop_and_recording_blocked_and_restored").GetBoolean());
             }
         }
         finally

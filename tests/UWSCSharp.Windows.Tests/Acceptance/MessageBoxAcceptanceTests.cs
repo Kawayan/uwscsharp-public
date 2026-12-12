@@ -25,7 +25,9 @@ public sealed class MessageBoxAcceptanceTests(ITestOutputHelper output)
             }
             using (var dpi = new PhysicalDpiScope())
             {
-                Assert.True(Native.GetWindowRect(window, out Native.Rect parent));
+                Assert.True(Native.GetClientRect(window, out Native.Rect client));
+                var origin = new Native.Point(0, 0);
+                Assert.True(Native.ClientToScreen(window, ref origin));
                 foreach (int bit in order)
                 {
                     nint button = MessageBoxIntegrationTests.GetDlgItem(window, 4096 + bit);
@@ -37,8 +39,9 @@ public sealed class MessageBoxAcceptanceTests(ITestOutputHelper output)
 
                     Assert.True(Native.IsWindowVisible(button));
                     Assert.True(Native.GetWindowRect(button, out Native.Rect rect));
-                    Assert.True(rect.Left >= parent.Left && rect.Top >= parent.Top);
-                    Assert.True(rect.Right <= parent.Right && rect.Bottom <= parent.Bottom);
+                    Assert.True(rect.Left >= origin.X && rect.Top >= origin.Y);
+                    Assert.True(rect.Right <= origin.X + client.Right
+                        && rect.Bottom <= origin.Y + client.Bottom);
                 }
             }
 

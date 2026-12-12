@@ -3,6 +3,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using UWSCSharp.Windows;
 
 namespace UWSCSharp.Wpf;
 
@@ -59,8 +60,11 @@ public partial class MainWindow
     }
 
     internal bool OpenInteractiveLaunch(string? path)
+        => OpenInteractiveLaunch(path, execute: false);
+
+    private bool OpenInteractiveLaunch(string? path, bool execute)
     {
-        if (confirmingClose || SchedulerLifetimeBusy || !IsEnabled)
+        if (!CanOpenInteractiveLaunch)
         {
             return false;
         }
@@ -71,10 +75,13 @@ public partial class MainWindow
             return true;
         }
 
-        if (!IsEnabled || !LoadButton.IsEnabled || !ConfirmDiscard())
+        if (!CanLoad() || !ConfirmDiscard() || !CanLoad())
         {
             return false;
         }
+
+        bool CanLoad() => CanOpenInteractiveLaunch && LoadButton.IsEnabled
+            && (!execute || CanStartInteractiveLaunch());
 
         try
         {
@@ -90,9 +97,12 @@ public partial class MainWindow
         }
     }
 
+    private bool CanOpenInteractiveLaunch => !confirmingClose && !SchedulerLifetimeBusy
+        && IsEnabled && (windowHandle == 0 || Native.IsWindowEnabled(windowHandle));
+
     internal bool StartInteractiveLaunch(InteractiveInstance.RunRequest request)
     {
-        if (!CanStartInteractiveLaunch() || !OpenInteractiveLaunch(request.Path)
+        if (!CanStartInteractiveLaunch() || !OpenInteractiveLaunch(request.Path, execute: true)
             || !CanStartInteractiveLaunch())
         {
             return false;

@@ -31,6 +31,9 @@ internal static partial class Native
     internal static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll")]
+    internal static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
     internal static extern nint GetWindow(nint window, uint command);
 
     [DllImport("user32.dll")]

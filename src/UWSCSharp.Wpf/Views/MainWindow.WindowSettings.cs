@@ -48,10 +48,14 @@ public partial class MainWindow
             Owner = this
         };
         dialog.ShowDialog();
-        if (dialog.Result is { } settings)
+        if (dialog.ChangedStayOnTop is { } stayOnTop)
         {
-            Topmost = settings.StayOnTop;
-            ApplyMainSize(settings.MainSize);
+            Topmost = stayOnTop;
+        }
+
+        if (dialog.ChangedMainSize is { } mainSize)
+        {
+            ApplyMainSize(mainSize);
         }
 
         if (dialog.RecordingResult is { } savedRecordingSettings)

@@ -169,7 +169,27 @@ internal sealed partial class ComSession : IAsyncDisposable
     }
 
     internal ValueTask<Value> CreateAsync(string name, bool active, CancellationToken token) =>
-        SubmitAsync(() => Wrap(active ? runtime.GetActive(name) : runtime.Create(name)), token);
+        SubmitAsync(() =>
+        {
+            object instance = active ? runtime.GetActive(name) : runtime.Create(name);
+            if (token.IsCancellationRequested)
+            {
+                var cancellation = new OperationCanceledException(token);
+                try
+                {
+                    runtime.Release(instance);
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException(cancellation, cleanup);
+                }
+
+                throw cancellation;
+            }
+
+            // 取消を確認してから、結果の参照をセッションに移します。
+            return Wrap(instance);
+        }, token, checkResultCancellation: false);
 
     /// <summary>
     /// 実行専用STAで配列を作成し、管理対象の値へコピーします。
@@ -241,11 +261,13 @@ internal sealed partial class ComSession : IAsyncDisposable
                 converted = [.. converted, Unwrap(value, budget)];
             }
 
-            return Wrap(controlWord.HasValue
+            object? returned = controlWord.HasValue
                 ? runtime.Invoke(instance, name, converted, assigned.HasValue,
                     [], [], controlWord)
-                : runtime.Invoke(instance, name, converted, assigned.HasValue));
-        }, token);
+                : runtime.Invoke(instance, name, converted, assigned.HasValue);
+            int start = acquisitions.Count;
+            return PublishResult(Wrap(returned), start, token);
+        }, token, checkResultCancellation: false);
 
     internal ValueTask<WindowsMemberResult> InvokeWithReferencesAsync(Value target,
         string name, IReadOnlyList<WindowsMemberArgument> arguments, Value? assigned,
@@ -290,6 +312,8 @@ internal sealed partial class ComSession : IAsyncDisposable
                 primary = ex;
             }
 
+            // Invoke 中に完了したイベントの取得分は、今回の返値に含めません。
+            int start = acquisitions.Count;
             var outputBudget = new ComValueBudget();
             Value result = default;
             try
@@ -311,7 +335,7 @@ internal sealed partial class ComSession : IAsyncDisposable
 
                 try
                 {
-                    // 失敗・取消で公開しない返却参照もSTA内で所有し、終了時に解放します。
+                    // 公開しない返却参照もSTA内で所有し、取消時または終了時に解放します。
                     outputs[i] = Wrap(converted[i] is VariantWrapper wrapper
                         ? wrapper.WrappedObject : converted[i], budget: outputBudget);
                 }
@@ -342,8 +366,8 @@ internal sealed partial class ComSession : IAsyncDisposable
                 throw failure;
             }
 
-            return new WindowsMemberResult(result, Array.AsReadOnly(outputs));
-        }, token);
+            return PublishResult(new WindowsMemberResult(result, Array.AsReadOnly(outputs)), start, token);
+        }, token, checkResultCancellation: false);
 
     internal ValueTask<IReadOnlyList<Value>> EnumerateAsync(Value target, CancellationToken token) =>
         SubmitAsync<IReadOnlyList<Value>>(() =>
@@ -593,7 +617,54 @@ internal sealed partial class ComSession : IAsyncDisposable
         return Value.FromObject(reference);
     }
 
-    private async ValueTask<T> SubmitAsync<T>(Func<T> action, CancellationToken token)
+    private T PublishResult<T>(T value, int start, CancellationToken token)
+    {
+        if (!token.IsCancellationRequested)
+        {
+            return value;
+        }
+
+        var cancellation = new OperationCanceledException(token);
+        ReleaseCancelledResults(start, cancellation);
+        throw cancellation;
+    }
+
+    private void ReleaseCancelledResults(int start, OperationCanceledException cancellation)
+    {
+        if (start == acquisitions.Count)
+        {
+            return;
+        }
+
+        var retained = new HashSet<object>(acquisitions.Take(start), ReferenceEqualityComparer.Instance);
+        var errors = new List<Exception> { cancellation };
+        for (int i = acquisitions.Count - 1; i >= start; i--)
+        {
+            object instance = acquisitions[i];
+            acquisitions.RemoveAt(i);
+            if (!retained.Contains(instance))
+            {
+                references.Remove(instance);
+            }
+
+            try
+            {
+                runtime.Release(instance);
+            }
+            catch (Exception cleanup)
+            {
+                errors.Add(cleanup);
+            }
+        }
+
+        if (errors.Count > 1)
+        {
+            throw new AggregateException(errors);
+        }
+    }
+
+    private async ValueTask<T> SubmitAsync<T>(Func<T> action, CancellationToken token,
+        bool checkResultCancellation = true)
     {
         token.ThrowIfCancellationRequested();
         await ready.Task.ConfigureAwait(false);
@@ -608,7 +679,11 @@ internal sealed partial class ComSession : IAsyncDisposable
                     token.ThrowIfCancellationRequested();
                     T value = action();
                     // 同期COM呼出しの完了を待ってから取消を公開します。
-                    token.ThrowIfCancellationRequested();
+                    if (checkResultCancellation)
+                    {
+                        token.ThrowIfCancellationRequested();
+                    }
+
                     result.SetResult(value);
                 }
                 catch (OperationCanceledException ex) when (ex.CancellationToken == token)

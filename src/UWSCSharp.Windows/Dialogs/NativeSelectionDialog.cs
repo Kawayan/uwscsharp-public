@@ -259,8 +259,12 @@ internal sealed partial class NativeDialogService
                 int progressHeight = request.TimeoutSeconds > 0 ? Scale(14) : 0;
                 int confirmTop = progressTop + (progressHeight > 0 ? progressHeight + gap : 0);
                 int clientHeight = confirmTop + (request.Kind == 1 ? 0 : rowHeight) + padding;
-                var bounds = new Native.Rect { Right = width, Bottom = clientHeight };
-                Check(AdjustWindowRectEx(ref bounds, style, false, 1));
+                // 枠の計算には縦スクロールバーが含まれません。
+                const int verticalScrollbarWidthMetric = 2; // SM_CXVSCROLL
+                int scrollbarWidth = paged && request.Items.Count > shown
+                    ? Native.GetSystemMetricsForDpi(verticalScrollbarWidthMetric, dpi) : 0;
+                var bounds = new Native.Rect { Right = width + scrollbarWidth, Bottom = clientHeight };
+                Check(AdjustWindowRectExForDpi(ref bounds, style, false, 1, dpi));
                 int outerWidth = bounds.Right - bounds.Left;
                 int outerHeight = bounds.Bottom - bounds.Top;
                 Check(Native.SetWindowPos(handle, 0,

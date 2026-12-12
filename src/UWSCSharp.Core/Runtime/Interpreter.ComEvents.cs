@@ -66,7 +66,7 @@ public sealed partial class Interpreter
             return await WindowsObjectCallAsync(async () =>
             {
                 await session.SetComEventAsync(values[0], values[1].Text, values[2].Text,
-                    (arguments, active) => EnqueueComEventAsync(owner, dispatcher, async () =>
+                    (arguments, active) => EnqueueComEventAsync(owner, dispatcher, active, async () =>
                     {
                         Dictionary<string, Value> snapshots = owner.Snapshots;
                         bool existed = snapshots.TryGetValue(
@@ -116,11 +116,11 @@ public sealed partial class Interpreter
 
         private static async ValueTask<IReadOnlyList<Value>> EnqueueComEventAsync(
             ExecutionThreadState owner, ScriptComEventDispatcher dispatcher,
-            Func<ValueTask<IReadOnlyList<Value>>> callback)
+            CancellationToken notificationToken, Func<ValueTask<IReadOnlyList<Value>>> callback)
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
                 owner.LifetimeToken, owner.Token);
-            return await dispatcher.EnqueueAsync(callback, cancellation.Token)
+            return await dispatcher.EnqueueAsync(callback, cancellation.Token, notificationToken)
                 .ConfigureAwait(false);
         }
 

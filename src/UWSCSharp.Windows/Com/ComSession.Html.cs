@@ -268,16 +268,38 @@ internal sealed partial class ComSession
             }
 
             int count = 0;
+            (ComVariantValue Frame, int Start)? match = null;
             foreach ((ComVariantValue frame, int start) in EnumerateFrames(document))
             {
                 count++;
                 if (byNumber ? number != -1 && count == Math.Max(1, number)
                     : MatchesFrameName(frame.Value!, name))
                 {
-                    // 返却するウィンドウだけをセッションの所有参照へ移します。
-                    temporary.RemoveRange(start, frame.Acquisitions?.Count ?? 0);
-                    return Wrap(frame, token: token);
+                    match = (frame, start);
+                    break;
                 }
+            }
+
+            if (match is { } selected)
+            {
+                token.ThrowIfCancellationRequested();
+                IReadOnlyList<object> retained = selected.Frame.Acquisitions ?? [];
+                temporary.RemoveRange(selected.Start, retained.Count);
+                List<object> remaining = temporary;
+                temporary = [];
+                try
+                {
+                    ReleaseHtmlReferences(remaining, null);
+                    token.ThrowIfCancellationRequested();
+                }
+                catch (Exception failure)
+                {
+                    ReleaseHtmlReferences(retained, failure);
+                    throw;
+                }
+
+                // ほかの参照を解放してから、返却する参照をセッションに移します。
+                return Wrap(selected.Frame, token: token);
             }
 
             return number == -1 ? Value.Numeric(count == 0 ? 0 : count + 1d)
@@ -746,7 +768,7 @@ internal sealed partial class ComSession
         && failure.HResult is unchecked((int)0x80020003)
             or unchecked((int)0x80020006);
 
-    private void ReleaseHtmlReferences(List<object> temporary, Exception? primary)
+    private void ReleaseHtmlReferences(IReadOnlyList<object> temporary, Exception? primary)
     {
         var errors = new List<Exception>();
         for (int index = temporary.Count - 1; index >= 0; index--)

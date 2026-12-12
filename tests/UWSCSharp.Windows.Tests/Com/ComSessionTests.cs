@@ -81,6 +81,40 @@ public sealed class ComSessionTests
         Assert.Same(runtime.Root, Assert.Single(runtime.Released));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
+    public async Task CancelledAcquisitionReleasesTheObjectBeforeTheSessionEnds(bool active)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new Runtime();
+        object abandoned = new();
+        object Acquire()
+        {
+            cancellation.Cancel();
+            return abandoned;
+        }
+
+        runtime.Creating = Acquire;
+        runtime.GettingActive = Acquire;
+        await using var session = new ComSession(runtime);
+        OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => session.CreateAsync("fixture", active, cancellation.Token).AsTask());
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Same(abandoned, Assert.Single(runtime.Released));
+        Assert.Single(runtime.Calls.Select(call => call.Thread).Distinct());
+
+        runtime.Creating = null;
+        runtime.GettingActive = null;
+        runtime.Operation = (_, _, _) => 42;
+        Value acquired = await session.CreateAsync("fixture", active, default);
+        Assert.Equal(Value.Numeric(42),
+            await session.InvokeAsync(acquired, "Count", [], null, default));
+        Assert.Same(abandoned, Assert.Single(runtime.Released));
+    }
+
     private sealed class Runtime : IComRuntime
     {
         internal readonly object Root = new();
@@ -126,6 +160,9 @@ public sealed class ComSessionTests
     {
         private readonly NativeComRuntime native = new();
         private uint cookie;
+        internal Action? AfterAcquisition;
+        internal Action? AfterInvocation;
+        internal readonly List<object> Released = [];
 
         public object Create(string name)
         {
@@ -134,6 +171,7 @@ public sealed class ComSessionTests
             try
             {
                 Marshal.ThrowExceptionForHR(RegisterActiveObject(instance, ref id, 0, out cookie));
+                AfterAcquisition?.Invoke();
                 return instance;
             }
             catch
@@ -143,10 +181,19 @@ public sealed class ComSessionTests
             }
         }
 
-        public object GetActive(string name) => native.GetActive(name);
+        public object GetActive(string name)
+        {
+            object active = native.GetActive(name);
+            AfterAcquisition?.Invoke();
+            return active;
+        }
 
-        public object? Invoke(object target, string name, object?[] arguments, bool assign) =>
-            native.Invoke(target, name, arguments, assign);
+        public object? Invoke(object target, string name, object?[] arguments, bool assign)
+        {
+            object? result = native.Invoke(target, name, arguments, assign);
+            AfterInvocation?.Invoke();
+            return result;
+        }
 
         public void Release(object target)
         {
@@ -162,6 +209,7 @@ public sealed class ComSessionTests
             finally
             {
                 native.Release(target);
+                Released.Add(target);
             }
         }
 
@@ -172,6 +220,42 @@ public sealed class ComSessionTests
 
         [DllImport("oleaut32.dll")]
         private static extern int RevokeActiveObject(uint cookie, nint reserved);
+    }
+
+    [Fact]
+    public async Task NativeCancellationReleasesDictionaryReferencesBeforeDisposal()
+    {
+        const string progId = "Scripting.Dictionary";
+        var runtime = new RegisteredRuntime();
+        await using var session = new ComSession(runtime);
+        using var creation = new CancellationTokenSource();
+        runtime.AfterAcquisition = creation.Cancel;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.CreateAsync(progId, false, creation.Token).AsTask());
+        Assert.Single(runtime.Released);
+        runtime.AfterAcquisition = null;
+        await Assert.ThrowsAnyAsync<COMException>(() =>
+            session.CreateAsync(progId, true, default).AsTask());
+
+        Value child = await session.CreateAsync(progId, false, default);
+        using var lookup = new CancellationTokenSource();
+        runtime.AfterAcquisition = lookup.Cancel;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.CreateAsync(progId, true, lookup.Token).AsTask());
+        Assert.Equal(2, runtime.Released.Count);
+        runtime.AfterAcquisition = null;
+        Value parent = await session.CreateAsync(progId, false, default);
+        await session.InvokeAsync(parent, "Add", [Value.String("key"), child], null, default);
+        using var invocation = new CancellationTokenSource();
+        runtime.AfterInvocation = invocation.Cancel;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.InvokeAsync(parent, "Item", [Value.String("key")], null, invocation.Token).AsTask());
+        Assert.Equal(3, runtime.Released.Count);
+        Assert.Same(runtime.Released[1], runtime.Released[2]);
+        runtime.AfterInvocation = null;
+        Assert.Equal(Value.Numeric(0), await session.InvokeAsync(child, "Count", [], null, default));
+        Value again = await session.InvokeAsync(parent, "Item", [Value.String("key")], null, default);
+        Assert.Same(child.ObjectReference, again.ObjectReference);
     }
 
     [Fact]
@@ -327,6 +411,34 @@ public sealed class ComSessionTests
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await first.InvokeAsync(Value.Nothing, "Value", [], null, default));
         Assert.Single(runtime.Calls);
+    }
+
+    [Fact]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
+    public async Task CancelledInvocationReleasesOnlyItsResultReferences()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new Runtime();
+        object child = new();
+        runtime.Operation = (_, _, _) =>
+        {
+            cancellation.Cancel();
+            return new object[] { runtime.Root, child };
+        };
+        await using (var session = new ComSession(runtime))
+        {
+            Value root = await session.CreateAsync("fixture", false, default);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                session.InvokeAsync(root, "Children", [], null, cancellation.Token).AsTask());
+            Assert.Equal([child, runtime.Root], runtime.Released);
+            runtime.Operation = (_, _, _) => runtime.Root;
+            Value again = await session.InvokeAsync(root, "Self", [], null, default);
+            Assert.Same(root.ObjectReference, again.ObjectReference);
+        }
+
+        Assert.Equal([child, runtime.Root, runtime.Root, runtime.Root], runtime.Released);
+        Assert.Single(runtime.Calls.Select(call => call.Thread).Distinct());
     }
 
     [Fact]

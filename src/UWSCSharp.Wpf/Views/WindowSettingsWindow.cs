@@ -41,15 +41,23 @@ internal sealed class WindowSettingsWindow : Window
     private readonly CheckBox copyRecording;
     private readonly RecordingSettings initialRecordingSettings;
     private readonly string recordingSettingsPath;
-    private ApplicationWindowSettings? savedWindowSettings;
+    private ApplicationWindowSettings? initialWindowSettings;
+    private ApplicationWindowSettings? committedWindowSettings;
     private bool saving;
 
-    internal ApplicationWindowSettings? Result
-    {
-        get; private set;
-    }
+    internal bool? ChangedStayOnTop =>
+        committedWindowSettings is { } settings && settings.StayOnTop != initialWindowSettings?.StayOnTop
+            ? settings.StayOnTop : null;
 
-    internal RecordingSettings? RecordingResult { get; private set; }
+    internal ApplicationWindowSize? ChangedMainSize =>
+        committedWindowSettings is { } settings && Dimensions(settings.MainSize) != Dimensions(initialWindowSettings?.MainSize)
+            ? settings.MainSize : null;
+
+    internal RecordingSettings? RecordingResult
+    {
+        get;
+        private set;
+    }
 
     internal WindowSettingsWindow(RecordingSettings recordingSettings, string recordingSettingsPath)
     {
@@ -166,7 +174,7 @@ internal sealed class WindowSettingsWindow : Window
             ApplicationWindowSettings settings = await ApplicationWindowSettings.LoadAsync();
             stayOnTop.IsChecked = settings.StayOnTop;
             ScriptDialogFont font = settings.DialogFont ?? new ScriptDialogFont();
-            savedWindowSettings = new(settings.StayOnTop, font, settings.MainSize, settings.StopSize);
+            initialWindowSettings = new(settings.StayOnTop, font, settings.MainSize, settings.StopSize);
             family.Text = font.Family;
             size.Text = font.SizePoints.ToString(CultureInfo.InvariantCulture);
             widthPixels.Text = settings.MainSize?.WidthPixels.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -184,7 +192,7 @@ internal sealed class WindowSettingsWindow : Window
 
     private async Task SaveAsync()
     {
-        if (saving || savedWindowSettings is not { } previous)
+        if (saving || (committedWindowSettings ?? initialWindowSettings) is not { } previous)
         {
             return;
         }
@@ -215,14 +223,10 @@ internal sealed class WindowSettingsWindow : Window
             saving = true;
             SetEditorEnabled(false);
             save.IsEnabled = false;
-            if (!recordingChanged || topmost != previous.StayOnTop || font.Family != previous.DialogFont?.Family
-                || font.SizePoints != previous.DialogFont?.SizePoints
-                || Dimensions(mainSize) != Dimensions(previous.MainSize)
-                || Dimensions(stopSize) != Dimensions(previous.StopSize))
+            var settings = new ApplicationWindowSettings(topmost, font, mainSize, stopSize);
+            if (await settings.SaveChangesAsync(previous))
             {
-                var settings = new ApplicationWindowSettings(topmost, font, mainSize, stopSize);
-                await settings.SaveAsync();
-                Result = savedWindowSettings = settings;
+                committedWindowSettings = settings;
             }
 
             if (recordingChanged)
@@ -241,7 +245,7 @@ internal sealed class WindowSettingsWindow : Window
         {
             error.Text = (savingRecording ? "記録設定を保存できませんでした。"
                 : "本体設定を保存できませんでした。") + failure.Message;
-            if (Result is not null)
+            if (committedWindowSettings is not null)
             {
                 error.Text += " 画面の設定は保存済みです。";
             }

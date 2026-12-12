@@ -152,6 +152,31 @@ public sealed class VariantTypeIntegrationTests
     }
 
     [Fact]
+    public async Task VarWritebackKeepsSafeArrayAndElementTypes()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            values=SAFEARRAY(-1,0,VAR_INTEGER)
+            UpdateArray(values)
+            PRINT VARTYPE(values)
+            PRINT VARTYPE(values[-1])
+            PRINT values[-1]
+            UpdateCell(values[0])
+            PRINT VARTYPE(values)
+            PRINT VARTYPE(values[0])
+            PRINT values[0]
+            PROCEDURE UpdateArray(VAR target[])
+                target[-1]="42"
+            FEND
+            PROCEDURE UpdateCell(VAR target)
+                target="7"
+            FEND
+            """, output.Add);
+
+        Assert.Equal(["8195", "3", "42", "8195", "3", "7"], output);
+    }
+
+    [Fact]
     public async Task PredicateResultsKeepLogicalTypesAndExistingNumericValues()
     {
         List<string> output = [];

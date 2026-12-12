@@ -109,4 +109,22 @@ public sealed class ApplicationLauncherSettingsTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, ".uwsc-ini-*.tmp"));
     }
+
+    [Theory]
+    [InlineData(-1, 40, "-1,40")]
+    [InlineData(40, -1, "40,-1")]
+    [InlineData(int.MinValue, int.MaxValue, "-2147483648,2147483647")]
+    public async Task SavedPositionTreatsOnlyTheExactPairAsCursorMode(int x, int y,
+        string persisted)
+    {
+        string path = Path.Combine(directory, "UWSC.INI");
+        await new ApplicationLauncherSettings(x, y).SaveAsync(path);
+
+        string document = await File.ReadAllTextAsync(path);
+        Assert.Contains("Position=" + persisted, document.Split(
+            ["\r\n", "\n"], StringSplitOptions.None));
+        ApplicationLauncherSettings reopened = await ApplicationLauncherSettings.LoadAsync(path);
+        Assert.Equal((x, y), (reopened.X, reopened.Y));
+        Assert.False(reopened.UseCursorPosition);
+    }
 }
