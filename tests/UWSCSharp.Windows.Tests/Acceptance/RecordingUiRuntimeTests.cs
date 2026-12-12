@@ -365,6 +365,103 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
 
     [Fact]
     [Trait("Category", "SandboxOnly")]
+    public async Task ScheduledWindowTriggerDuringDiscardPromptPreservesDraft()
+    {
+        Assert.Equal("WDAGUtilityAccount", Environment.UserName);
+        var fixture = AssociationLaunchFixture.Create(output.WriteLine);
+        string settings = UWSCSharp.Wpf.ApplicationInfo.SettingsPath("schedule.json");
+        byte[]? previous = File.Exists(settings) ? await File.ReadAllBytesAsync(settings) : null;
+        Exception? primary = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            CancellationToken token = deadline.Token;
+            string scheduled = Path.Combine(fixture.AppDirectory, "scheduled.uws");
+            string ready = Path.Combine(fixture.AppDirectory, "schedule.ready");
+            string release = Path.Combine(fixture.AppDirectory, "schedule.go");
+            string complete = Path.Combine(fixture.AppDirectory, "schedule.complete");
+            string incoming = Path.Combine(fixture.AppDirectory, "incoming.uws");
+            string unexpected = Path.Combine(fixture.AppDirectory, "unexpected.txt");
+            await File.WriteAllTextAsync(scheduled, """
+                DIM f=FOPEN("schedule.ready",F_WRITE8)
+                FPUT(f,STATUS(GETID(GET_THISUWSC_WIN),ST_PROCESS))
+                FCLOSE(f)
+                WHILE !FOPEN("schedule.go",F_EXISTS)
+                    SLEEP(0.03)
+                WEND
+                f=FOPEN("schedule.complete",F_WRITE8)
+                FCLOSE(f)
+                """, Encoding.UTF8, token);
+            await File.WriteAllTextAsync(incoming,
+                "DIM f=FOPEN(\"unexpected.txt\",F_WRITE8)\nFCLOSE(f)", Encoding.UTF8, token);
+            var entry = new UWSCSharp.Wpf.SchedulerEntry(Guid.NewGuid(), "未保存確認",
+                scheduled, [], UWSCSharp.Wpf.SchedulerExecutionMode.SameProcess,
+                new UWSCSharp.Wpf.SchedulerWindowCondition("UWSC#", "#32770"), fixture.AppDirectory);
+            UWSCSharp.Wpf.SchedulerSettingsStore.Save(settings,
+                new UWSCSharp.Wpf.SchedulerSettings([entry], enabled: true),
+                UWSCSharp.Wpf.SchedulerSettingsStore.Load(settings).Revision);
+
+            Process owner = fixture.StartEditor("--single-instance");
+            nint main = await FindMainWindowAsync(owner, token);
+            AssociationEditorIsolationTests.EditorSnapshot before =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, draft: "PRINT 123",
+                    expand: true, token: token);
+            Assert.False(File.Exists(ready));
+
+            Process sender = fixture.StartEditor("--single-instance", "--run", incoming);
+            nint yes = await WaitForDiscardButtonAsync(main, owner.Id, 6, token);
+            while (!File.Exists(ready))
+            {
+                Assert.False(owner.HasExited || sender.HasExited);
+                await Task.Delay(25, token);
+            }
+            Assert.Equal(owner.Id, await ProcessReceiptReader.ReadPidAsync(ready, token));
+            Assert.True(Native.IsWindow(yes));
+            Assert.True(Native.PostMessageW(yes, 0xf5, 0, 0));
+            await sender.WaitForExitAsync(token);
+            Assert.Equal(1, sender.ExitCode);
+
+            await File.WriteAllTextAsync(release, "", token);
+            while (!File.Exists(complete))
+            {
+                Assert.False(owner.HasExited);
+                await Task.Delay(25, token);
+            }
+            Assert.False(File.Exists(unexpected));
+            AssociationEditorIsolationTests.EditorSnapshot after =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, token: token);
+            Assert.Equal(before.Source, after.Source);
+            Assert.Equal(before.File, after.File);
+            Assert.Equal(before.Output, after.Output);
+            output.WriteLine("discard-prompt-triggered-scheduled-script-and-preserved-draft");
+        }
+        catch (Exception error)
+        {
+            primary = error;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await fixture.CleanupAsync(primary);
+            }
+            finally
+            {
+                if (previous is null)
+                {
+                    File.Delete(settings);
+                }
+                else
+                {
+                    await File.WriteAllBytesAsync(settings, previous);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SandboxOnly")]
     public async Task SettingsModalRejectsSingleInstanceRequestsUntilClosed()
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
