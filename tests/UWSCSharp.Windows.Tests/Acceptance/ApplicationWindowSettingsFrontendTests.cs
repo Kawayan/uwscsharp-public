@@ -19,8 +19,10 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
     [InlineData("association", false)]
     [InlineData("association", true)]
     [InlineData("interactive", true, true)]
+    [InlineData("interactive", false, false, "")]
+    [InlineData("interactive", false, false, "[SET]\nStayOnTop=1.0\nMainSize=2147483648,700\n")]
     public async Task NormalStartupAppliesStayOnTopBeforeShowingTheMainWindow(
-        string mode, bool enabled, bool failSaveBeforeStartup = false)
+        string mode, bool enabled, bool failSaveBeforeStartup = false, string? initialIni = null)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
         var fixture = AssociationLaunchFixture.Create(output.WriteLine);
@@ -31,8 +33,17 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
-            await File.WriteAllTextAsync(profile, "[SET]\nStayOnTop=" + (enabled ? 1 : 0)
-                + "\nMainSize=" + (enabled ? "1000,700" : "440,122"));
+            if (initialIni == "")
+            {
+                File.Delete(profile);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(profile, initialIni ??
+                    ("[SET]\nStayOnTop=" + (enabled ? 1 : 0)
+                    + "\nMainSize=" + (enabled ? "1000,700" : "440,122")));
+            }
+
             if (failSaveBeforeStartup)
             {
                 ApplicationWindowSettings previousSettings =
@@ -73,7 +84,15 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
             {
                 Assert.True(Native.GetWindowRect(main, out Native.Rect bounds));
                 output.WriteLine($"main-size-physical={bounds.Right - bounds.Left},{bounds.Bottom - bounds.Top}");
-                if (enabled)
+                if (initialIni is not null)
+                {
+                    uint dpi = Native.GetDpiForWindow(main);
+                    Assert.NotEqual(0u, dpi);
+                    double defaultWidth = 620 * (dpi / 96d);
+                    Assert.InRange(bounds.Right - bounds.Left, defaultWidth - 1, defaultWidth + 1);
+                    output.WriteLine($"default-width-dpi={dpi}");
+                }
+                else if (enabled)
                 {
                     Assert.Equal(1000, bounds.Right - bounds.Left);
                     Assert.True(bounds.Bottom - bounds.Top >= 700);
@@ -95,6 +114,14 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
 
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(0, process.ExitCode);
+            if (initialIni == "")
+            {
+                Assert.False(File.Exists(profile));
+            }
+            else if (initialIni is not null)
+            {
+                Assert.Equal(initialIni, await File.ReadAllTextAsync(profile));
+            }
         }
         catch (Exception error)
         {
