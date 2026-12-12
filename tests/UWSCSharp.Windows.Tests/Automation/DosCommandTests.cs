@@ -124,6 +124,7 @@ public sealed class DosCommandTests
     [InlineData("stdin", 932, 0, "\u0001")]
     [InlineData("cp932", 932, 0, "日本語\r\nsecond\0tail")]
     [InlineData("cp932", 932, 4, "日本語\r\nsecond\0tail")]
+    [InlineData("cp932", 1252, 0, "“ú–{Œê\r\nsecond\0tail")]
     [InlineData("utf8", 65001, 0, "日本語😀\r\nsecond\0tail")]
     [InlineData("utf16", 932, 1, "日本語😀\r\nsecond\0tail")]
     public async Task ControlledOutputPreservesOrderEncodingAndNul(
@@ -136,6 +137,7 @@ public sealed class DosCommandTests
     [Theory]
     [InlineData("invalid", 1)]
     [InlineData("invalid", 0)]
+    [InlineData("cp932", 0)]
     [InlineData("cp932", 1)]
     public async Task UndecodableOutputFailsInsteadOfReturningPartialText(
         string producer, int mode)
