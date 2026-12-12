@@ -1147,6 +1147,29 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Fact]
+    public async Task IeGetDataSelectsNestedTablesWithoutCountingTheirRowsInTheOuterTable()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc = CREATEOLEOBJ("htmlfile")
+            doc.write("<table id='outer'><tr><td><table id='inner'>")
+            doc.write("<tr><td>inner first</td><td>inner second</td></tr></table></td><td>outer first</td></tr>")
+            doc.write("<tr><td>outer last</td></tr></table><table><tr><td>sibling</td></tr></table>")
+            doc.close()
+            win = doc.parentWindow
+            PRINT IEGETDATA(win, "TAG=TABLE", 1, 1, 2)
+            PRINT IEGETDATA(win, "TAG=TABLE", "ID=outer", 2, 1)
+            PRINT VARTYPE(IEGETDATA(win, "TAG=TABLE", 1, 3, 1))
+            PRINT IEGETDATA(win, "TAG=TABLE", 2, 1, 1)
+            PRINT IEGETDATA(win, "TAG=TABLE", "ID=inner", 1, 2)
+            PRINT IEGETDATA(win, "TAG=TABLE", 3, 1, 1)
+            """, output.Add);
+
+        Assert.Equal(["outer first", "outer last", "0",
+            "inner first", "inner second", "sibling"], output);
+    }
+
+    [Fact]
     public async Task IeSetDataPreservesEarlierWritesWhenComRejectsAFormValue()
     {
         var runtime = new RecordingHtmlRuntime(eventsAvailable: true,
