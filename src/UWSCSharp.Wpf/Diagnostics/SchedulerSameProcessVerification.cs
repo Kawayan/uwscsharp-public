@@ -2,6 +2,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Interop;
 using UWSCSharp.Core;
 using UWSCSharp.Windows;
@@ -22,10 +23,11 @@ internal static class SchedulerSameProcessVerification
         var errors = new List<Exception>();
         var powerRequests = new List<PowerCommandRequest>();
         int discarded = 0;
+        Func<bool>? confirmWhileScheduling = null;
         var main = new MainWindow(false, confirmDiscard: () =>
         {
             discarded++;
-            return true;
+            return confirmWhileScheduling?.Invoke() ?? true;
         }, reportError: errors.Add,
             launcherSettingsPath: Path.Combine(directory, "launcher.json"),
             executeSystemPowerCommand: powerRequests.Add);
@@ -120,8 +122,27 @@ internal static class SchedulerSameProcessVerification
                 return dispatch;
             }
 
-            SchedulerDispatch firstDispatch = Take();
-            running = main.RunScheduledPlaybackAsync(firstDispatch, logs);
+            SchedulerDispatch? dispatchDuringConfirmation = null;
+            confirmWhileScheduling = () =>
+            {
+                var dialog = new Window { Owner = main, Title = "未保存確認の検証" };
+                dialog.Loaded += (_, _) =>
+                {
+                    dispatchDuringConfirmation = Take();
+                    running = main.RunScheduledPlaybackAsync(dispatchDuringConfirmation, logs);
+                    dialog.DialogResult = true;
+                };
+                return dialog.ShowDialog() == true;
+            };
+            var arriving = new InteractiveInstance.RunRequest(secondPath, []);
+            bool accepted = main.StartInteractiveLaunch(arriving);
+            confirmWhileScheduling = null;
+            Require(!accepted && discarded == 1 && running is not null,
+                "scheduled-run-during-confirmation-rejects-interactive-run");
+            RequireEditorUnchanged();
+            SchedulerDispatch firstDispatch = dispatchDuringConfirmation
+                ?? throw new InvalidOperationException("確認中の予約を取得できませんでした。");
+            int confirmationsBeforeBlockedOperations = discarded;
             await WaitFor(() => File.Exists(Path.Combine(targets, "first.ready")));
             string[] values = await File.ReadAllLinesAsync(Path.Combine(targets, "first.data"));
             Require(values.Length == 7 && int.Parse(values[0], CultureInfo.InvariantCulture)
@@ -149,7 +170,7 @@ internal static class SchedulerSameProcessVerification
                     main.OpenInteractiveLaunch, main.StartInteractiveLaunch);
                 var request = new InteractiveInstance.RunRequest(secondPath, ["引数"]);
                 Require(!await sender.RequestOpenAsync(null, request)
-                    && !running.IsCompleted && discarded == 0,
+                    && !running!.IsCompleted && discarded == confirmationsBeforeBlockedOperations,
                     "transferred-run-blocked-without-discard-during-scheduled-playback");
             }
             finally
@@ -168,14 +189,14 @@ internal static class SchedulerSameProcessVerification
             }
             recording.ToggleRecording();
             Require(!recording.HasRecorder && !recording.IsStarting
-                && discarded == 0, "recording-blocked-before-discard-prompt");
+                && discarded == confirmationsBeforeBlockedOperations, "recording-blocked-before-discard-prompt");
             access.TogglePause();
             await WaitFor(() => access.IsPlaybackPaused);
             await WaitFor(() => access.PlaybackStatus == "一時停止中");
             Require(true, "pause-status-on-dedicated-control");
             access.TogglePause();
             await File.WriteAllTextAsync(Path.Combine(targets, "first.go"), "release");
-            SchedulerPlaybackResult result = await running.WaitAsync(TimeSpan.FromSeconds(15));
+            SchedulerPlaybackResult result = await running!.WaitAsync(TimeSpan.FromSeconds(15));
             Require(result.ExitCode == 7 && result.ResourcesRecovered
                 && result.Output.Contains("fresh", StringComparison.Ordinal)
                 && !result.Output.Contains("OLD", StringComparison.Ordinal), "fresh-source-pause-and-completion");
