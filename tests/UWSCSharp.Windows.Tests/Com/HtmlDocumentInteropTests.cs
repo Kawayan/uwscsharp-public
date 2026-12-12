@@ -725,8 +725,28 @@ public sealed class HtmlDocumentInteropTests
         Assert.Empty(printed);
     }
 
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReleasesMatchingFrameWhenCleanupCancels()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new DeepFrameRuntime(8, cancellation, cancelOnRelease: true);
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, Value.Numeric(4)]),
+                cancellation.Token).AsTask());
+
+        Assert.Equal([3, 2, 1, 4], runtime.Released);
+        Value frame = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(4)]), default);
+        Assert.Equal(ValueKind.Object, frame.Kind);
+    }
+
     private sealed class DeepFrameRuntime(int depth,
-        CancellationTokenSource? cancellation = null, bool cancelOnName = false) : IComRuntime
+        CancellationTokenSource? cancellation = null, bool cancelOnName = false,
+        bool cancelOnRelease = false) : IComRuntime
     {
         private sealed record Frame(int Depth);
 
@@ -738,7 +758,12 @@ public sealed class HtmlDocumentInteropTests
 
         public void Release(object target)
         {
-            Released.Add(Assert.IsType<Frame>(target).Depth);
+            int level = Assert.IsType<Frame>(target).Depth;
+            Released.Add(level);
+            if (cancelOnRelease && level == 3)
+            {
+                cancellation?.Cancel();
+            }
         }
 
         public object? Invoke(object target, string name,
@@ -758,7 +783,7 @@ public sealed class HtmlDocumentInteropTests
         private ComVariantValue AcquireFrame(int level)
         {
             var frame = new Frame(level);
-            if (level == 4 && !cancelOnName)
+            if (level == 4 && !cancelOnName && !cancelOnRelease)
             {
                 cancellation?.Cancel();
             }
