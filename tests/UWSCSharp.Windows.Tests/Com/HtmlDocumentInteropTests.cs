@@ -502,6 +502,31 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Fact]
+    public async Task IeSetSourceCanReplaceATableAfterMshtmlRejectsItsChildElements()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc=CREATEOLEOBJ("htmlfile")
+            doc.write("<table><tbody><tr><td>before</td></tr></tbody></table><p>original</p>")
+            doc.close()
+            win=doc.parentWindow
+            PRINT IESETSRC(win,"<tr><td>row change</td></tr>","TR")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<td>cell change</td>","TD")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<tbody><tr><td>body change</td></tr></tbody>","TBODY")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<table><tr><td>table change</td></tr></table>","TABLE")
+            PRINT IEGETDATA(win,"TAG=TABLE",1,1,1)
+            PRINT IESETSRC(win,"<span>next</span>","P")
+            PRINT IEGETDATA(win,"TAG=SPAN",1)
+            """, output.Add);
+
+        Assert.Equal(["0", "before", "0", "before", "0", "before",
+            "1", "table change", "1", "next"], output);
+    }
+
+    [Fact]
     public async Task IeSetSourceUpdatesFollowingTagAndFormLookups()
     {
         var output = new List<string>();
