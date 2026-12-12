@@ -201,8 +201,8 @@ internal static class WindowSettingsVerification
 
             await Modal(async dialog =>
             {
-                WidthField(dialog).Text = "1000";
-                HeightField(dialog).Text = "700";
+                WidthField(dialog).Text = "1001";
+                HeightField(dialog).Text = "701";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
@@ -215,12 +215,12 @@ internal static class WindowSettingsVerification
             });
             main.UpdateLayout();
             saved = await ApplicationWindowSettings.LoadAsync();
-            Require(saved.MainSize is { WidthPixels: 1000, HeightPixels: 700 },
+            Require(saved.MainSize is { WidthPixels: 1001, HeightPixels: 701 },
                 "指定した物理寸法を保存");
             using (var physical = new PhysicalDpiScope())
             {
                 Require(Native.GetWindowRect(new WindowInteropHelper(main).Handle, out Native.Rect bounds)
-                    && bounds.Right - bounds.Left == 1000 && bounds.Bottom - bounds.Top >= 700,
+                    && bounds.Right - bounds.Left == 1001 && bounds.Bottom - bounds.Top >= 701,
                     "保存後に物理寸法を適用");
             }
 
@@ -239,7 +239,7 @@ internal static class WindowSettingsVerification
                 reopened.Show();
                 reopened.UpdateLayout();
                 Require(reopenedAccess.RequestedMainSize is
-                { WidthPixels: 1000, HeightPixels: 700 },
+                { WidthPixels: 1001, HeightPixels: 701 },
                     "新しい本体へ寸法を復元");
                 Require(reopened.MinWidth == 620 && reopened.SizeToContent == SizeToContent.Height,
                     "必要な操作幅と内容の自動高さを維持");
@@ -256,14 +256,14 @@ internal static class WindowSettingsVerification
                 var width = (TextBox)dialog.FindName("StopWidthPixels");
                 var height = (TextBox)dialog.FindName("StopHeightPixels");
                 width.Text = "0";
-                height.Text = "700";
+                height.Text = "701";
                 ClickSave(dialog);
                 await WaitUntil(() => Save(dialog).IsEnabled);
                 Require(dialog.IsVisible && Error(dialog).Text.Length > 0,
                     "停止画面の不正寸法を拒否");
                 Require((await ApplicationWindowSettings.LoadAsync()).StopSize is { WidthPixels: 500, HeightPixels: 300 },
                     "不正な停止寸法を保存しない");
-                width.Text = "1000";
+                width.Text = "1001";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
@@ -271,14 +271,14 @@ internal static class WindowSettingsVerification
             {
                 var width = (TextBox)dialog.FindName("StopWidthPixels");
                 var height = (TextBox)dialog.FindName("StopHeightPixels");
-                Require(width.Text == "1000" && height.Text == "700", "停止寸法を再読込み");
+                Require(width.Text == "1001" && height.Text == "701", "停止寸法を再読込み");
                 width.Text = "";
                 height.Text = "";
                 ClickSave(dialog);
                 await WaitUntil(() => !dialog.IsVisible);
             });
             saved = await ApplicationWindowSettings.LoadAsync();
-            Require(saved.StopSize is { WidthPixels: 1000, HeightPixels: 700 },
+            Require(saved.StopSize is { WidthPixels: 1001, HeightPixels: 701 },
                 "停止寸法の空欄時に既存値を保持");
             checks.Add("stop-size-validation-save-and-empty-fields-preserve-value");
 
@@ -289,7 +289,7 @@ internal static class WindowSettingsVerification
             {
                 nint handle = new WindowInteropHelper(sizedStop).Handle;
                 Require(Native.GetWindowRect(handle, out Native.Rect bounds)
-                    && bounds.Right - bounds.Left == 1000 && bounds.Bottom - bounds.Top == 700,
+                    && bounds.Right - bounds.Left == 1001 && bounds.Bottom - bounds.Top == 701,
                     "停止画面へ物理寸法を適用");
                 sizedStop.SetSize(new ApplicationWindowSize(1, 1));
                 Require(sizedStop.StopPlaybackButton.IsEnabled
