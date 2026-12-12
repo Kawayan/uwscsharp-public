@@ -41,6 +41,25 @@ public sealed class DosCommandTests
         }
     }
 
+    [Fact]
+    public async Task QuotedInputPathSurvivesPipeToFindstr()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("uwsc command ");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "日本語 & (確認).txt");
+            await File.WriteAllTextAsync(path, "skip\r\nkeep this\r\n");
+            string command = $"type \"{path}\"|findstr /b /c:\"keep \"";
+
+            Assert.Equal(Value.String("keep this\r\n"), await InvokeAsync(command));
+            Assert.Equal(Value.Numeric(0), await InvokeAsync(command, mode: 2));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("日本語", 1)]
     [InlineData("日本語😀", 1)]
