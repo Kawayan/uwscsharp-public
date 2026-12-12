@@ -375,6 +375,27 @@ internal static class WindowSettingsVerification
                 && access.LogText.Contains("再生開始の確認", StringComparison.Ordinal),
                 "開始中の取消後に同じ原稿を再実行する");
             checks.Add("closing-during-playback-start-preserves-draft-and-allows-rerun");
+
+            string incoming = Path.Combine(Path.GetDirectoryName(receipt)!, "modal-incoming.uws");
+            await File.WriteAllTextAsync(incoming, "PRINT \"設定画面を閉じた後の実行\"");
+            var request = new InteractiveInstance.RunRequest(incoming, []);
+            await Modal(dialog =>
+            {
+                nint handle = new WindowInteropHelper(main).Handle;
+                Require(!Native.IsWindowEnabled(handle), "設定画面が本体を無効にする");
+                Require(!main.StartInteractiveLaunch(request)
+                    && !main.OpenInteractiveLaunch(incoming)
+                    && !main.OpenInteractiveLaunch(null)
+                    && playback.Source == source && playback.IsModified,
+                    "設定画面中に受け取った実行要求を拒否して原稿を保持する");
+                dialog.Close();
+                return Task.CompletedTask;
+            });
+            Require(main.StartInteractiveLaunch(request), "設定画面を閉じた後の実行要求を受理する");
+            await WaitUntil(() => access.CanEditWindowSettings);
+            Require(access.LogText.Contains("設定画面を閉じた後の実行", StringComparison.Ordinal),
+                "設定画面を閉じた後の実行結果を表示する");
+            checks.Add("settings-modal-defers-interactive-run-without-replacing-draft");
         }
         catch (Exception failure)
         {
