@@ -625,7 +625,55 @@ public sealed partial class ComReferenceMarshallingTests
             return EventConnection;
         }
 
-        public void Release(object target) => native.Release(target);
+        internal int Releases;
+
+        public void Release(object target)
+        {
+            native.Release(target);
+            Releases++;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
+    public async Task CancelledOuterDispatchPreservesCompletedEventAcquisition(bool withReferences)
+    {
+        using var fixture = new DispatchFixture();
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new Runtime(fixture);
+        await using (var session = new ComSession(runtime))
+        {
+            Value root = await session.CreateAsync("fixture", false, default);
+            Value nested = default;
+            await session.ConnectValueEventAsync(root, "Events", "Changed", async (values, _) =>
+            {
+                nested = await session.CreateAsync("fixture", false, default);
+                return values;
+            }, default);
+            fixture.Operation = (_, _, result) =>
+            {
+                Assert.IsType<TestEventConnection>(runtime.EventConnection).Fire();
+                Marshal.AddRef(fixture.Pointer);
+                Marshal.WriteInt16(result, 9);
+                Marshal.WriteIntPtr(result, 8, fixture.Pointer);
+                cancellation.Cancel();
+            };
+            Task operation = withReferences
+                ? session.InvokeWithReferencesAsync(root, "Change", [], null, cancellation.Token).AsTask()
+                : session.InvokeAsync(root, "Change", [], null, cancellation.Token).AsTask();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                operation.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Null(fixture.Failure);
+            Assert.Same(root.ObjectReference, nested.ObjectReference);
+            Assert.Equal(1, runtime.Releases);
+            fixture.Operation = (_, _, result) => DispatchFixture.Replace(result, 42d);
+            Assert.Equal(Value.Numeric(42), await session.InvokeAsync(nested, "Change", [], null, default));
+        }
+
+        Assert.Equal(3, runtime.Releases);
     }
 
     [Fact]
