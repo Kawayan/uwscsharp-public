@@ -365,6 +365,104 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
 
     [Fact]
     [Trait("Category", "SandboxOnly")]
+    public async Task SettingsModalRejectsSingleInstanceRequestsUntilClosed()
+    {
+        Assert.Equal("WDAGUtilityAccount", Environment.UserName);
+        var fixture = AssociationLaunchFixture.Create(output.WriteLine);
+        Exception? primary = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            CancellationToken token = deadline.Token;
+            const string filename = "modal-incoming.uws";
+            string script = Path.Combine(fixture.AppDirectory, filename);
+            string receipt = Path.Combine(fixture.AppDirectory, "modal-result.txt");
+            await File.WriteAllTextAsync(script, """
+                DIM f=FOPEN("modal-result.txt",F_WRITE8)
+                FPUT(f,PARAM_STR[0])
+                FCLOSE(f)
+                """, Encoding.UTF8, token);
+
+            Process owner = fixture.StartEditor("--single-instance");
+            nint main = await FindMainWindowAsync(owner, token);
+            AssociationEditorIsolationTests.EditorSnapshot before =
+                await AssociationEditorIsolationTests.SnapshotAsync(main, draft: "PRINT 123",
+                    expand: true, token: token);
+            Task modalInvocation = AssociationEditorIsolationTests.SnapshotAsync(main,
+                token: token, invokeButton: "WindowSettingsButton");
+            nint modal = 0;
+            while (modal == 0)
+            {
+                Assert.False(owner.HasExited);
+                Native.EnumWindows((window, _) =>
+                {
+                    if (Native.GetWindow(window, 4) != main || !Native.IsWindowVisible(window))
+                    {
+                        return true;
+                    }
+
+                    var title = new StringBuilder(128);
+                    Native.GetWindowTextW(window, title, title.Capacity);
+                    if (title.ToString() != "本体設定")
+                    {
+                        return true;
+                    }
+
+                    modal = window;
+                    return false;
+                }, 0);
+                if (modal == 0)
+                {
+                    await Task.Delay(25, token);
+                }
+            }
+
+            Assert.False(Native.IsWindowEnabled(main));
+            Process blockedOpen = fixture.StartEditor("--single-instance", filename);
+            await blockedOpen.WaitForExitAsync(token);
+            Assert.Equal(1, blockedOpen.ExitCode);
+            Process blockedRun = fixture.StartEditor("--single-instance", "--run", filename, "blocked");
+            await blockedRun.WaitForExitAsync(token);
+            Assert.Equal(1, blockedRun.ExitCode);
+            Assert.False(File.Exists(receipt));
+            Assert.True(Native.IsWindowVisible(modal));
+
+            Assert.True(Native.PostMessageW(modal, 0x10, 0, 0));
+            while (!Native.IsWindowEnabled(main))
+            {
+                await Task.Delay(25, token);
+            }
+            await modalInvocation.WaitAsync(token);
+            Assert.Equal(before, await AssociationEditorIsolationTests.SnapshotAsync(main, token: token));
+
+            Process accepted = fixture.StartEditor("--single-instance", "--run", filename, "accepted");
+            await AnswerDiscardAsync(main, owner.Id, accept: true, token);
+            await accepted.WaitForExitAsync(token);
+            Assert.Equal(0, accepted.ExitCode);
+            while (!File.Exists(receipt)
+                || !(await AssociationEditorIsolationTests.SnapshotAsync(main, token: token))
+                    .Status.StartsWith("実行が完了しました", StringComparison.Ordinal))
+            {
+                Assert.False(owner.HasExited);
+                await Task.Delay(25, token);
+            }
+
+            Assert.Equal("accepted", (await File.ReadAllTextAsync(receipt, token)).Trim());
+            Assert.Equal(main, await FindMainWindowAsync(owner, token));
+        }
+        catch (Exception error)
+        {
+            primary = error;
+            throw;
+        }
+        finally
+        {
+            await fixture.CleanupAsync(primary);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "SandboxOnly")]
     public async Task WpfExecutableRegistersAndRemovesLogonStartup()
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
