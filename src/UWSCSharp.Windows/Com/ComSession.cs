@@ -169,7 +169,27 @@ internal sealed partial class ComSession : IAsyncDisposable
     }
 
     internal ValueTask<Value> CreateAsync(string name, bool active, CancellationToken token) =>
-        SubmitAsync(() => Wrap(active ? runtime.GetActive(name) : runtime.Create(name)), token);
+        SubmitAsync(() =>
+        {
+            object instance = active ? runtime.GetActive(name) : runtime.Create(name);
+            if (token.IsCancellationRequested)
+            {
+                var cancellation = new OperationCanceledException(token);
+                try
+                {
+                    runtime.Release(instance);
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException(cancellation, cleanup);
+                }
+
+                throw cancellation;
+            }
+
+            // 取消を確認してから、結果の参照をセッションに移します。
+            return Wrap(instance);
+        }, token, checkResultCancellation: false);
 
     /// <summary>
     /// 実行専用STAで配列を作成し、管理対象の値へコピーします。
@@ -593,7 +613,8 @@ internal sealed partial class ComSession : IAsyncDisposable
         return Value.FromObject(reference);
     }
 
-    private async ValueTask<T> SubmitAsync<T>(Func<T> action, CancellationToken token)
+    private async ValueTask<T> SubmitAsync<T>(Func<T> action, CancellationToken token,
+        bool checkResultCancellation = true)
     {
         token.ThrowIfCancellationRequested();
         await ready.Task.ConfigureAwait(false);
@@ -608,7 +629,11 @@ internal sealed partial class ComSession : IAsyncDisposable
                     token.ThrowIfCancellationRequested();
                     T value = action();
                     // 同期COM呼出しの完了を待ってから取消を公開します。
-                    token.ThrowIfCancellationRequested();
+                    if (checkResultCancellation)
+                    {
+                        token.ThrowIfCancellationRequested();
+                    }
+
                     result.SetResult(value);
                 }
                 catch (OperationCanceledException ex) when (ex.CancellationToken == token)

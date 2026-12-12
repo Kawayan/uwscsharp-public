@@ -81,6 +81,40 @@ public sealed class ComSessionTests
         Assert.Same(runtime.Root, Assert.Single(runtime.Released));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
+    public async Task CancelledAcquisitionReleasesTheObjectBeforeTheSessionEnds(bool active)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new Runtime();
+        object abandoned = new();
+        object Acquire()
+        {
+            cancellation.Cancel();
+            return abandoned;
+        }
+
+        runtime.Creating = Acquire;
+        runtime.GettingActive = Acquire;
+        await using var session = new ComSession(runtime);
+        OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => session.CreateAsync("fixture", active, cancellation.Token).AsTask());
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Same(abandoned, Assert.Single(runtime.Released));
+        Assert.Single(runtime.Calls.Select(call => call.Thread).Distinct());
+
+        runtime.Creating = null;
+        runtime.GettingActive = null;
+        runtime.Operation = (_, _, _) => 42;
+        Value acquired = await session.CreateAsync("fixture", active, default);
+        Assert.Equal(Value.Numeric(42),
+            await session.InvokeAsync(acquired, "Count", [], null, default));
+        Assert.Same(abandoned, Assert.Single(runtime.Released));
+    }
+
     private sealed class Runtime : IComRuntime
     {
         internal readonly object Root = new();
