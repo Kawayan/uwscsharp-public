@@ -16,6 +16,8 @@ public sealed class PowerShellTests
     [InlineData("'日本語😀'", "日本語😀\r\n")]
     [InlineData("[Console]::Out.Write('A'+[char]0+'B')", "A\0B")]
     [InlineData("[Console]::Out.Write('out|');[Console]::Error.Write('err|')", "out|err|")]
+    [InlineData("[Console]::Error.Write('先😀|');[Console]::Out.Write('中|');"
+        + "[Console]::Error.Write('後|');[Console]::Out.Write('末')", "先😀|中|後|末")]
     [InlineData("[Console]::OpenStandardInput().ReadByte()", "-1\r\n")]
     [InlineData("exit 37", "")]
     [InlineData("", "")]
