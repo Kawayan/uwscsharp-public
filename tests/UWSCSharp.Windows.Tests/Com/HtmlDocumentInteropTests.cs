@@ -527,6 +527,26 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Fact]
+    public async Task IeSetSourceWithEmptyMarkupRemovesTheTagAndRenumbersMatches()
+    {
+        List<string> output = [];
+        await new Interpreter(windows: new WindowsAutomation()).RunAsync("""
+            doc=CREATEOLEOBJ("htmlfile")
+            doc.write("<p>first</p><p>second</p><p>third</p>")
+            doc.close()
+            win=doc.parentWindow
+            PRINT IESETSRC(win,"","P",2)
+            PRINT IEGETDATA(win,"TAG=P",2)
+            PRINT VARTYPE(IEGETSRC(win,"P",3))
+            PRINT IESETSRC(win,"<span>new</span>","P",2)
+            PRINT IEGETDATA(win,"TAG=P",1)
+            PRINT IEGETDATA(win,"TAG=SPAN",1)
+            """, output.Add);
+
+        Assert.Equal(["1", "third", "0", "1", "first", "new"], output);
+    }
+
+    [Fact]
     public async Task IeSetSourceUpdatesFollowingTagAndFormLookups()
     {
         var output = new List<string>();
