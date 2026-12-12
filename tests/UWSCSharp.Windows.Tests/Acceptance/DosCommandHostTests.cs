@@ -1,13 +1,16 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 using UWSCSharp.Core;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace UWSCSharp.Windows.Tests;
 
-public sealed class DosCommandHostTests
+public sealed class DosCommandHostTests(ITestOutputHelper output)
 {
     [Fact]
     [Trait("Category", "SandboxOnly")]
@@ -232,6 +235,18 @@ public sealed class DosCommandHostTests
         string frontend)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
+        await using PumpedControlFixture eventPump =
+            await PumpedControlFixture.CreateAsync(_ => { });
+        const uint create = 0x8000;
+        const uint show = 0x8002;
+        var events = new ConcurrentQueue<(uint Event, nint Window, uint Tick)>();
+        WindowEvent receive = (_, id, window, objectId, childId, _, tick) =>
+        {
+            if ((id is create or show) && window != 0 && objectId == 0 && childId == 0)
+            {
+                events.Enqueue((id, window, tick));
+            }
+        };
         string directory = Directory.CreateTempSubdirectory(
             "uwsc-dos-console-").FullName;
         string marker = Path.Combine(directory, "console.json");
@@ -250,10 +265,16 @@ public sealed class DosCommandHostTests
         string command = $"\"{fixture}\" --process-output-probe "
             + $"console-hold 0 37 \"{marker}\"";
         Process? child = null;
+        nint hook = 0;
         try
         {
+            eventPump.Invoke(() => hook = SetWinEventHook(create, show, 0,
+                receive, 0, 0, 0));
+            Assert.NotEqual(0, hook);
+            uint starting = unchecked((uint)Environment.TickCount);
             Value launched = await session.InvokeAsync(BuiltinFunctionNames.DosCmd,
                 [Value.String(command), Value.Numeric(1), Value.Numeric(1)], token);
+            uint returned = unchecked((uint)Environment.TickCount);
             Assert.Equal("", launched.Text);
             while (!File.Exists(marker))
             {
@@ -269,6 +290,24 @@ public sealed class DosCommandHostTests
             nint console = (nint)ready.RootElement.GetProperty("Window").GetInt64();
             Assert.True(Native.IsWindowVisible(console));
             Assert.False(Native.IsIconic(console));
+            using var eventDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            eventDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (!events.Any(item => item.Event == create && item.Window == console)
+                || !events.Any(item => item.Event == show && item.Window == console))
+            {
+                await Task.Delay(20, eventDeadline.Token);
+            }
+
+            uint created = events.First(item => item.Event == create && item.Window == console).Tick;
+            uint shown = events.First(item => item.Event == show && item.Window == console).Tick;
+            Assert.InRange(unchecked(shown - created), 0u, 35_000u);
+            Assert.InRange(unchecked(created - starting), 0u, 35_000u);
+            output.WriteLine(JsonSerializer.Serialize(new
+            {
+                frontend,
+                createFromReturnMilliseconds = unchecked((int)(created - returned)),
+                showFromReturnMilliseconds = unchecked((int)(shown - returned))
+            }));
             Assert.True(Native.PostMessageW(console, 0x0010, 0, 0));
             await child.WaitForExitAsync(token);
 
@@ -278,6 +317,12 @@ public sealed class DosCommandHostTests
         }
         finally
         {
+            if (hook != 0)
+            {
+                eventPump.Invoke(() => Assert.True(UnhookWinEvent(hook)));
+            }
+
+            GC.KeepAlive(receive);
             if (child is not null && !child.HasExited)
             {
                 child.Kill();
@@ -288,6 +333,17 @@ public sealed class DosCommandHostTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    private delegate void WindowEvent(nint hook, uint eventId, nint window,
+        int objectId, int childId, uint threadId, uint eventTime);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWinEventHook(uint first, uint last,
+        nint module, WindowEvent callback, uint process, uint thread, uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWinEvent(nint hook);
 
     [Theory]
     [InlineData("UWSCSharp.Cli")]
