@@ -35,6 +35,7 @@ public sealed class ComEventSessionLifetimeTests
         internal CancellationTokenSource? CancelAfterConnect;
         internal Action? OnConnect;
         internal Action<int>? OnDispose;
+        private NativeComEventHandler? notification;
         private int connections;
 
         internal void Record(string name)
@@ -52,7 +53,16 @@ public sealed class ComEventSessionLifetimeTests
         public object GetActive(string name) => throw new NotSupportedException();
 
         public object? Invoke(object target, string name,
-            object?[] arguments, bool assign) => 0;
+            object?[] arguments, bool assign)
+        {
+            if (name == "Fire")
+            {
+                var parameters = new DISPPARAMS();
+                notification!(ref parameters);
+            }
+
+            return 0;
+        }
 
         public void Release(object target) => Record("release");
 
@@ -67,6 +77,7 @@ public sealed class ComEventSessionLifetimeTests
             }
 
             CancelAfterConnect?.Cancel();
+            notification = callback;
             return new Connection(this, ++connections,
                 Failures.Count > 0 ? Failures.Dequeue() : null);
         }
@@ -311,6 +322,54 @@ public sealed class ComEventSessionLifetimeTests
         ValueTask Register(object owner) => session.SetScriptEventAsync(owner, target,
             "Events", "Changed", (arguments, _) => ValueTask.FromResult(arguments),
             default, default);
+    }
+
+    [Fact]
+    public async Task DisconnectAndReregisterWhileCallbackWaitsOnSta()
+    {
+        var runtime = new Runtime();
+        await using var session = new ComSession(runtime);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Value target = await session.CreateAsync("fixture", false, timeout.Token);
+        object previousOwner = new();
+        object nextOwner = new();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await session.SetScriptEventAsync(previousOwner, target, "Events", "Changed",
+            async (values, _) =>
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(timeout.Token);
+                return values;
+            }, default, timeout.Token);
+
+        Task<Value> firing = session.InvokeAsync(target, "Fire", [], null, timeout.Token).AsTask();
+        int nextNotifications = 0;
+        try
+        {
+            await entered.Task.WaitAsync(timeout.Token);
+            Assert.Equal(1, await session.DisconnectEventsAsync(target, timeout.Token));
+            await session.SetScriptEventAsync(nextOwner, target, "Events", "Changed",
+                (values, _) =>
+                {
+                    nextNotifications++;
+                    return ValueTask.FromResult(values);
+                }, default, timeout.Token);
+            await session.DisconnectEventOwnerAsync(previousOwner);
+            Assert.False(firing.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await firing;
+        }
+
+        await session.InvokeAsync(target, "Fire", [], null, timeout.Token);
+        Assert.Equal(1, nextNotifications);
+        await session.DisconnectEventOwnerAsync(nextOwner);
+        Assert.Equal(["create", "connect", "disconnect-1", "connect", "disconnect-2"],
+            runtime.Events);
+        Assert.Single(runtime.Threads.Distinct());
     }
 
     [Fact]
