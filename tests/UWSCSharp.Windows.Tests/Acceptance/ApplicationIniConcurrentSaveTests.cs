@@ -10,6 +10,59 @@ namespace UWSCSharp.Windows.Tests;
 [Trait("Priority", "Critical")]
 public sealed class ApplicationIniConcurrentSaveTests
 {
+    [Fact]
+    public async Task WindowSettingsDeltaUsesIniReplacedByExternalProcessAfterLoad()
+    {
+        string directory = Directory.CreateTempSubdirectory("uwsc-ini-replaced-").FullName;
+        string ini = Path.Combine(directory, "UWSC.INI");
+        string replacement = Path.Combine(directory, "replacement.ini");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        CancellationToken token = timeout.Token;
+        Process? child = null;
+        try
+        {
+            await File.WriteAllTextAsync(ini,
+                "[SET]\r\nStayOnTop=0\r\nDefaultFont=Consolas,12\r\n", token);
+            ApplicationWindowSettings previous = await ApplicationWindowSettings.LoadAsync(ini, token);
+            var edited = new ApplicationWindowSettings(true, previous.DialogFont);
+            const string external = "; 外部更新\r\n[SET]\r\nStayOnTop=0\r\n"
+                + "DefaultFont=Arial,18\r\nMainSize=900,700\r\nLogLines=77\r\n";
+            await File.WriteAllTextAsync(replacement, external, Encoding.Unicode, token);
+
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false
+            };
+            foreach (string argument in new[] { "/d", "/c", "move", "/y", replacement, ini })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            child = Process.Start(start)!;
+            await child.WaitForExitAsync(token);
+            Assert.Equal(0, child.ExitCode);
+            Assert.False(File.Exists(replacement));
+
+            Assert.True(await edited.SaveChangesAsync(previous, ini, token));
+            byte[] bytes = await File.ReadAllBytesAsync(ini, token);
+            Assert.True(bytes.AsSpan().StartsWith(Encoding.Unicode.Preamble));
+            Assert.Equal(external.Replace("StayOnTop=0", "StayOnTop=1", StringComparison.Ordinal),
+                await File.ReadAllTextAsync(ini, token));
+        }
+        finally
+        {
+            try
+            {
+                await StopAsync(child);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
