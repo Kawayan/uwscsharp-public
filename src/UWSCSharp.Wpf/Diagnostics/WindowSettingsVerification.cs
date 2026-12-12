@@ -23,7 +23,8 @@ internal static class WindowSettingsVerification
         byte[]? previous = File.Exists(path) ? await File.ReadAllBytesAsync(path) : null;
         var checks = new List<string>();
         string? error = null;
-        var main = new MainWindow(false, confirmDiscard: () => true,
+        Func<bool> confirmDiscard = () => true;
+        var main = new MainWindow(false, confirmDiscard: () => confirmDiscard(),
             reportError: failure => throw failure);
         var access = new MainWindow.SettingsVerificationAccess(main);
         try
@@ -396,6 +397,32 @@ internal static class WindowSettingsVerification
             Require(access.LogText.Contains("設定画面を閉じた後の実行", StringComparison.Ordinal),
                 "設定画面を閉じた後の実行結果を表示する");
             checks.Add("settings-modal-defers-interactive-run-without-replacing-draft");
+
+            playback.SetSource(source);
+            using (var busy = new CancellationTokenSource())
+            {
+                confirmDiscard = () =>
+                {
+                    access.SetPlayback(busy);
+                    return true;
+                };
+                try
+                {
+                    Require(!main.StartInteractiveLaunch(request), "確認中に実行不可になった要求は拒否する");
+                    Require(playback.Source == source && playback.IsModified,
+                        "拒否した要求は原稿を置き換えない");
+                }
+                finally
+                {
+                    access.SetPlayback(null);
+                    confirmDiscard = () => true;
+                }
+            }
+            Require(main.StartInteractiveLaunch(request), "実行可能に戻れば要求を受付する");
+            await WaitUntil(() => access.CanEditWindowSettings);
+            Require(access.LogText.Contains("設定画面を閉じた後の実行", StringComparison.Ordinal),
+                "実行可能に戻った後の出力を表示する");
+            checks.Add("interactive-run-rechecks-availability-before-replacing-draft");
         }
         catch (Exception failure)
         {
