@@ -331,7 +331,7 @@ internal sealed partial class ComSession : IAsyncDisposable
 
                 try
                 {
-                    // 失敗・取消で公開しない返却参照もSTA内で所有し、終了時に解放します。
+                    // 公開しない返却参照もSTA内で所有し、取消時または終了時に解放します。
                     outputs[i] = Wrap(converted[i] is VariantWrapper wrapper
                         ? wrapper.WrappedObject : converted[i], budget: outputBudget);
                 }
@@ -613,6 +613,40 @@ internal sealed partial class ComSession : IAsyncDisposable
         return Value.FromObject(reference);
     }
 
+    private void ReleaseCancelledResults(int start, OperationCanceledException cancellation)
+    {
+        if (start == acquisitions.Count)
+        {
+            return;
+        }
+
+        var retained = new HashSet<object>(acquisitions.Take(start), ReferenceEqualityComparer.Instance);
+        var errors = new List<Exception> { cancellation };
+        for (int i = acquisitions.Count - 1; i >= start; i--)
+        {
+            object instance = acquisitions[i];
+            acquisitions.RemoveAt(i);
+            if (!retained.Contains(instance))
+            {
+                references.Remove(instance);
+            }
+
+            try
+            {
+                runtime.Release(instance);
+            }
+            catch (Exception cleanup)
+            {
+                errors.Add(cleanup);
+            }
+        }
+
+        if (errors.Count > 1)
+        {
+            throw new AggregateException(errors);
+        }
+    }
+
     private async ValueTask<T> SubmitAsync<T>(Func<T> action, CancellationToken token,
         bool checkResultCancellation = true)
     {
@@ -627,11 +661,14 @@ internal sealed partial class ComSession : IAsyncDisposable
                 try
                 {
                     token.ThrowIfCancellationRequested();
+                    int start = acquisitions.Count;
                     T value = action();
                     // 同期COM呼出しの完了を待ってから取消を公開します。
-                    if (checkResultCancellation)
+                    if (checkResultCancellation && token.IsCancellationRequested)
                     {
-                        token.ThrowIfCancellationRequested();
+                        var cancellation = new OperationCanceledException(token);
+                        ReleaseCancelledResults(start, cancellation);
+                        throw cancellation;
                     }
 
                     result.SetResult(value);

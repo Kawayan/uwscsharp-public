@@ -364,6 +364,34 @@ public sealed class ComSessionTests
     }
 
     [Fact]
+    [Trait("Category", "Headless")]
+    [Trait("Priority", "Critical")]
+    public async Task CancelledInvocationReleasesOnlyItsResultReferences()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new Runtime();
+        object child = new();
+        runtime.Operation = (_, _, _) =>
+        {
+            cancellation.Cancel();
+            return new object[] { runtime.Root, child };
+        };
+        await using (var session = new ComSession(runtime))
+        {
+            Value root = await session.CreateAsync("fixture", false, default);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                session.InvokeAsync(root, "Children", [], null, cancellation.Token).AsTask());
+            Assert.Equal([child, runtime.Root], runtime.Released);
+            runtime.Operation = (_, _, _) => runtime.Root;
+            Value again = await session.InvokeAsync(root, "Self", [], null, default);
+            Assert.Same(root.ObjectReference, again.ObjectReference);
+        }
+
+        Assert.Equal([child, runtime.Root, runtime.Root, runtime.Root], runtime.Released);
+        Assert.Single(runtime.Calls.Select(call => call.Thread).Distinct());
+    }
+
+    [Fact]
     public async Task CancellationWaitsForInvocationAndCleanupDrainsQueue()
     {
         using var cancellation = new CancellationTokenSource();
