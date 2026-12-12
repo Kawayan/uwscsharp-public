@@ -685,6 +685,28 @@ public sealed class HtmlDocumentInteropTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReleasesMatchingFrameWhenLookupCancels(bool byName)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new DeepFrameRuntime(8, cancellation, cancelOnName: byName);
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+        Value selector = byName ? Value.String("frame-4") : Value.Numeric(4);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, selector]),
+                cancellation.Token).AsTask());
+
+        Assert.Equal([4, 3, 2, 1], runtime.Released);
+        Value count = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(-1)]), default);
+        Assert.Equal(Value.Numeric(9), count);
+    }
+
+    [Theory]
     [InlineData("IEGETFRAME(Probe())")]
     [InlineData("IEGETFRAME(Probe(),)")]
     public async Task IeGetFrameRejectsMissingSelectorBeforeEvaluatingTarget(
@@ -703,8 +725,8 @@ public sealed class HtmlDocumentInteropTests
         Assert.Empty(printed);
     }
 
-    private sealed class DeepFrameRuntime(
-        int depth, CancellationTokenSource? cancellation = null) : IComRuntime
+    private sealed class DeepFrameRuntime(int depth,
+        CancellationTokenSource? cancellation = null, bool cancelOnName = false) : IComRuntime
     {
         private sealed record Frame(int Depth);
 
@@ -728,6 +750,7 @@ public sealed class HtmlDocumentInteropTests
                 "document" or "frames" => frame,
                 "length" => frame.Depth < depth ? 1 : 0,
                 "item" => AcquireFrame(frame.Depth + 1),
+                "name" => ReadFrameName(frame.Depth),
                 _ => throw new InvalidOperationException(name)
             };
         }
@@ -735,12 +758,22 @@ public sealed class HtmlDocumentInteropTests
         private ComVariantValue AcquireFrame(int level)
         {
             var frame = new Frame(level);
-            if (level == 4)
+            if (level == 4 && !cancelOnName)
             {
                 cancellation?.Cancel();
             }
 
             return new ComVariantValue(9, frame) { Acquisitions = [frame] };
+        }
+
+        private string ReadFrameName(int level)
+        {
+            if (level == 4 && cancelOnName)
+            {
+                cancellation?.Cancel();
+            }
+
+            return $"frame-{level}";
         }
     }
 

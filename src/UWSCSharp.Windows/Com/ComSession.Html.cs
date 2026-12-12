@@ -274,6 +274,7 @@ internal sealed partial class ComSession
                 if (byNumber ? number != -1 && count == Math.Max(1, number)
                     : MatchesFrameName(frame.Value!, name))
                 {
+                    token.ThrowIfCancellationRequested();
                     // 返却するウィンドウだけをセッションの所有参照へ移します。
                     temporary.RemoveRange(start, frame.Acquisitions?.Count ?? 0);
                     return Wrap(frame, token: token);
