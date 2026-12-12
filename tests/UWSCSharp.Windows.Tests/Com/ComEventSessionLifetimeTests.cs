@@ -55,13 +55,27 @@ public sealed class ComEventSessionLifetimeTests
         public object? Invoke(object target, string name,
             object?[] arguments, bool assign)
         {
-            if (name == "Fire")
+            if (name != "Fire")
             {
-                var parameters = new DISPPARAMS();
-                notification!(ref parameters);
+                return 0;
             }
 
-            return 0;
+            nint variant = Marshal.AllocCoTaskMem(28);
+            try
+            {
+                Marshal.Copy(new byte[24], 0, variant, 24);
+                nint value = variant + 24;
+                Marshal.WriteInt32(value, checked((int)Assert.IsType<double>(arguments[0])));
+                Marshal.WriteInt16(variant, 0x4003); // VT_BYREF | VT_I4
+                Marshal.WriteIntPtr(variant, 8, value);
+                var parameters = new DISPPARAMS { cArgs = 1, rgvarg = variant };
+                notification!(ref parameters);
+                return Marshal.ReadInt32(value);
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(variant);
+            }
         }
 
         public void Release(object target) => Record("release");
@@ -340,10 +354,12 @@ public sealed class ComEventSessionLifetimeTests
             {
                 entered.SetResult();
                 await release.Task.WaitAsync(timeout.Token);
-                return values;
+                Assert.Equal(1, Assert.Single(values).Number);
+                return [Value.Numeric(41)];
             }, default, timeout.Token);
 
-        Task<Value> firing = session.InvokeAsync(target, "Fire", [], null, timeout.Token).AsTask();
+        Task<Value> firing = session.InvokeAsync(target, "Fire", [Value.Numeric(1)], null,
+            timeout.Token).AsTask();
         int nextNotifications = 0;
         try
         {
@@ -352,8 +368,9 @@ public sealed class ComEventSessionLifetimeTests
             await session.SetScriptEventAsync(nextOwner, target, "Events", "Changed",
                 (values, _) =>
                 {
+                    Assert.Equal(2, Assert.Single(values).Number);
                     nextNotifications++;
-                    return ValueTask.FromResult(values);
+                    return ValueTask.FromResult<IReadOnlyList<Value>>([Value.Numeric(42)]);
                 }, default, timeout.Token);
             await session.DisconnectEventOwnerAsync(previousOwner);
             Assert.False(firing.IsCompleted);
@@ -364,7 +381,10 @@ public sealed class ComEventSessionLifetimeTests
             await firing;
         }
 
-        await session.InvokeAsync(target, "Fire", [], null, timeout.Token);
+        Assert.Equal(41, (await firing).Number);
+        Value next = await session.InvokeAsync(target, "Fire", [Value.Numeric(2)], null,
+            timeout.Token);
+        Assert.Equal(42, next.Number);
         Assert.Equal(1, nextNotifications);
         await session.DisconnectEventOwnerAsync(nextOwner);
         Assert.Equal(["create", "connect", "disconnect-1", "connect", "disconnect-2"],
