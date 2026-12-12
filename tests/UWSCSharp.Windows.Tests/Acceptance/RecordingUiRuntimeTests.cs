@@ -363,9 +363,11 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "SandboxOnly")]
-    public async Task ScheduledWindowTriggerDuringDiscardPromptPreservesDraft()
+    public async Task ScheduledTriggerDuringDiscardPromptPreservesDraft(bool timed)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
         var fixture = AssociationLaunchFixture.Create(output.WriteLine);
@@ -374,7 +376,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
         Exception? primary = null;
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(timed ? 130 : 45));
             CancellationToken token = deadline.Token;
             string scheduled = Path.Combine(fixture.AppDirectory, "scheduled.uws");
             string ready = Path.Combine(fixture.AppDirectory, "schedule.ready");
@@ -394,9 +396,21 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
                 """, Encoding.UTF8, token);
             await File.WriteAllTextAsync(incoming,
                 "DIM f=FOPEN(\"unexpected.txt\",F_WRITE8)\nFCLOSE(f)", Encoding.UTF8, token);
+            DateTime earliest = DateTime.Now.AddSeconds(25);
+            DateTime scheduledAt = earliest.AddTicks(-(earliest.Ticks % TimeSpan.TicksPerMinute))
+                .AddMinutes(1);
+            UWSCSharp.Wpf.SchedulerCondition condition = timed
+                ? new UWSCSharp.Wpf.SchedulerOneShotCondition(DateOnly.FromDateTime(scheduledAt),
+                    TimeOnly.FromDateTime(scheduledAt))
+                : new UWSCSharp.Wpf.SchedulerWindowCondition("UWSC#", "#32770");
+            if (timed)
+            {
+                output.WriteLine($"scheduled-local-time={scheduledAt:O}");
+            }
+
             var entry = new UWSCSharp.Wpf.SchedulerEntry(Guid.NewGuid(), "未保存確認",
                 scheduled, [], UWSCSharp.Wpf.SchedulerExecutionMode.SameProcess,
-                new UWSCSharp.Wpf.SchedulerWindowCondition("UWSC#", "#32770"), fixture.AppDirectory);
+                condition, fixture.AppDirectory);
             UWSCSharp.Wpf.SchedulerSettingsStore.Save(settings,
                 new UWSCSharp.Wpf.SchedulerSettings([entry], enabled: true),
                 UWSCSharp.Wpf.SchedulerSettingsStore.Load(settings).Revision);
@@ -434,6 +448,16 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
             Assert.Equal(before.File, after.File);
             Assert.Equal(before.Output, after.Output);
             output.WriteLine("discard-prompt-triggered-scheduled-script-and-preserved-draft");
+            if (timed)
+            {
+                Assert.True(Native.PostMessageW(main, 0x10, 0, 0));
+                await AnswerDiscardAsync(main, owner.Id, accept: true, token);
+                await owner.WaitForExitAsync(token);
+                Assert.Equal(0, owner.ExitCode);
+                using var successor = UWSCSharp.Wpf.SchedulerMonitorLease.TryAcquire();
+                Assert.NotNull(successor);
+                output.WriteLine("owner-closed-normally-and-released-scheduler-monitor");
+            }
         }
         catch (Exception error)
         {
