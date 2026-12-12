@@ -339,6 +339,42 @@ internal static class WindowSettingsVerification
                 && saved.StopSize is { WidthPixels: 701, HeightPixels: 405 },
                 "最前面設定の変更時に別の書き込みによるフォントと寸法の更新を保持");
             checks.Add("window-settings-save-preserves-external-edits");
+
+            var playback = new MainWindow.RecordingVerificationAccess(main);
+            const string source = "PRINT \"再生開始の確認\"";
+            playback.SetSource(source);
+            bool closeAttempted = false;
+            void CloseAtPlaybackStart(object sender, DependencyPropertyChangedEventArgs args)
+            {
+                if (args.NewValue is true)
+                {
+                    closeAttempted = true;
+                    access.OpenWindowSettings();
+                    main.Close();
+                }
+            }
+
+            int cancelled;
+            sizedStop.IsVisibleChanged += CloseAtPlaybackStart;
+            try
+            {
+                cancelled = await playback.PlayAsync();
+            }
+            finally
+            {
+                sizedStop.IsVisibleChanged -= CloseAtPlaybackStart;
+            }
+
+            Require(closeAttempted && cancelled == 130 && main.IsVisible
+                && playback.Source == source && playback.IsModified
+                && !sizedStop.IsVisible && access.CanEditWindowSettings
+                && !Application.Current.Windows.OfType<WindowSettingsWindow>().Any()
+                && !access.LogText.Contains("再生開始の確認", StringComparison.Ordinal),
+                "再生開始中の設定表示・終了を保留し、原稿を保持して停止する");
+            Require(await playback.PlayAsync() == 0
+                && access.LogText.Contains("再生開始の確認", StringComparison.Ordinal),
+                "開始中の取消後に同じ原稿を再実行する");
+            checks.Add("closing-during-playback-start-preserves-draft-and-allows-rerun");
         }
         catch (Exception failure)
         {

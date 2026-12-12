@@ -891,7 +891,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
     [Fact]
     [Trait("Category", "SandboxOnly")]
     public Task WindowSettingsSaveAndApplyToMainWindow()
-        => VerifyAsync("--verify-window-settings", 14, true, false);
+        => VerifyAsync("--verify-window-settings", 15, true, false);
 
     [Fact]
     [Trait("Category", "SandboxOnly")]
