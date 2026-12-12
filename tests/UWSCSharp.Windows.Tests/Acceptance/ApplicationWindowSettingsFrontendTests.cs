@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using UWSCSharp.IO;
 using UWSCSharp.Windows;
 using Xunit;
 using Xunit.Abstractions;
@@ -17,8 +18,9 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
     [InlineData("script", true)]
     [InlineData("association", false)]
     [InlineData("association", true)]
+    [InlineData("interactive", true, true)]
     public async Task NormalStartupAppliesStayOnTopBeforeShowingTheMainWindow(
-        string mode, bool enabled)
+        string mode, bool enabled, bool failSaveBeforeStartup = false)
     {
         Assert.Equal("WDAGUtilityAccount", Environment.UserName);
         var fixture = AssociationLaunchFixture.Create(output.WriteLine);
@@ -31,6 +33,18 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
             Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
             await File.WriteAllTextAsync(profile, "[SET]\nStayOnTop=" + (enabled ? 1 : 0)
                 + "\nMainSize=" + (enabled ? "1000,700" : "440,122"));
+            if (failSaveBeforeStartup)
+            {
+                ApplicationWindowSettings previousSettings =
+                    await ApplicationWindowSettings.LoadAsync(profile);
+                var edited = new ApplicationWindowSettings(false, null,
+                    new ApplicationWindowSize(1050, 730));
+                using var locked = new FileStream(profile, FileMode.Open,
+                    FileAccess.Read, FileShare.Read);
+                await Assert.ThrowsAsync<IOException>(() =>
+                    edited.SaveChangesAsync(previousSettings, profile).AsTask());
+            }
+
             string script = Path.Combine(fixture.DirectoryPath, "startup.uws");
             string release = Path.Combine(fixture.DirectoryPath, "release.go");
             string source = $$"""
@@ -49,6 +63,7 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
             {
                 mode,
                 enabled,
+                failSaveBeforeStartup,
                 topmost = (style & 8) != 0,
                 visible = Native.IsWindowVisible(main),
                 pid = process.Id
