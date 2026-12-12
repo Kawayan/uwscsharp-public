@@ -21,6 +21,7 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
     [InlineData("interactive", true, true)]
     [InlineData("interactive", false, false, "")]
     [InlineData("interactive", false, false, "[SET]\nStayOnTop=1.0\nMainSize=2147483648,700\n")]
+    [InlineData("legacy", true)]
     public async Task NormalStartupAppliesStayOnTopBeforeShowingTheMainWindow(
         string mode, bool enabled, bool failSaveBeforeStartup = false, string? initialIni = null)
     {
@@ -29,11 +30,22 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
         string profile = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.ApplicationData), "UWSC", "UWSC.INI");
         byte[]? previous = File.Exists(profile) ? await File.ReadAllBytesAsync(profile) : null;
+        byte[]? legacyIni = null;
         Exception? primary = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
-            if (initialIni == "")
+            if (mode == "legacy")
+            {
+                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+                legacyIni = Encoding.GetEncoding(932).GetBytes(
+                    "; 日本語\r\n[ set ]\r\nStayOnTop= 1 \r\nMainSize=1000.9,700.9\r\n"
+                    + "DefaultFont=ＭＳ ゴシック,11.9\r\n");
+                await File.WriteAllBytesAsync(profile, legacyIni);
+                ScriptStartupDefaults startup = await ScriptStartupDefaults.LoadAsync(profile);
+                Assert.Equal("ＭＳ ゴシック,11", startup.DefaultFont);
+            }
+            else if (initialIni == "")
             {
                 File.Delete(profile);
             }
@@ -103,7 +115,7 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
                     Assert.True(bounds.Bottom - bounds.Top > 122);
                 }
             }
-            if (mode == "interactive")
+            if (mode is "interactive" or "legacy")
             {
                 Assert.True(process.CloseMainWindow());
             }
@@ -114,7 +126,11 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
 
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(0, process.ExitCode);
-            if (initialIni == "")
+            if (legacyIni is not null)
+            {
+                Assert.Equal(legacyIni, await File.ReadAllBytesAsync(profile));
+            }
+            else if (initialIni == "")
             {
                 Assert.False(File.Exists(profile));
             }
