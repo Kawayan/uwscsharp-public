@@ -18,6 +18,8 @@ public sealed class StopFormProcessTests(ITestOutputHelper output)
     [InlineData(true, "button")]
     [InlineData(false, "button", 1000, 700)]
     [InlineData(true, "button", 1000, 700)]
+    [InlineData(false, "button", 1001, 701)]
+    [InlineData(true, "button", 1001, 701)]
     [InlineData(false, "button", 1, 1)]
     [InlineData(true, "button", 1, 1)]
     public async Task CliAndWpfShareTheStopFormAcrossCallsAndWorkers(bool wpf, string finish,
@@ -130,7 +132,7 @@ public sealed class StopFormProcessTests(ITestOutputHelper output)
                             int actualWidth = initial.Right - initial.Left;
                             int actualHeight = initial.Bottom - initial.Top;
                             output.WriteLine($"stop-size requested={width},{height} actual={actualWidth},{actualHeight}");
-                            if (width == 1000)
+                            if (width > 1)
                             {
                                 Assert.Equal(width, actualWidth);
                                 Assert.Equal(height, actualHeight);
