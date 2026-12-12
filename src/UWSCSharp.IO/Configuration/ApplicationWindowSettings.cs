@@ -89,32 +89,56 @@ public sealed class ApplicationWindowSettings(bool stayOnTop,
     /// </summary>
     public async ValueTask SaveAsync(string? settingsPath = null,
         CancellationToken cancellationToken = default)
+        => _ = await SaveCoreAsync(null, settingsPath, cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// 編集画面を開いた時点の値と比較し、編集された設定だけを保存します。
+    /// </summary>
+    /// <returns>保存対象の設定があった場合はtrueです。</returns>
+    public ValueTask<bool> SaveChangesAsync(ApplicationWindowSettings previous,
+        string? settingsPath = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        return SaveCoreAsync(previous, settingsPath, cancellationToken);
+    }
+
+    private async ValueTask<bool> SaveCoreAsync(ApplicationWindowSettings? previous,
+        string? settingsPath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        settingsPath ??= ApplicationIniPath.Default
-            ?? throw new InvalidOperationException("設定の保存先を取得できませんでした。");
-        string path = Path.GetFullPath(settingsPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var updates = new List<(string Key, string Value)>
+        var updates = new List<(string Key, string Value)>();
+        if (previous is null || StayOnTop != previous.StayOnTop)
         {
-            ("StayOnTop", StayOnTop ? "1" : "0")
-        };
-        if (DialogFont is { } font)
+            updates.Add(("StayOnTop", StayOnTop ? "1" : "0"));
+        }
+
+        if (DialogFont is { } font && font.OptionText != previous?.DialogFont?.OptionText)
         {
             updates.Add((Keywords.DefaultFont, font.OptionText));
         }
 
-        if (MainSize is { } size)
+        if (MainSize is { } size && size.IniText != previous?.MainSize?.IniText)
         {
             updates.Add(("MainSize", size.IniText));
         }
 
-        if (StopSize is { } stop)
+        if (StopSize is { } stop && stop.IniText != previous?.StopSize?.IniText)
         {
             updates.Add(("StopSize", stop.IniText));
         }
 
+        if (updates.Count == 0)
+        {
+            return false;
+        }
+
+        settingsPath ??= ApplicationIniPath.Default
+            ?? throw new InvalidOperationException("設定の保存先を取得できませんでした。");
+        string path = Path.GetFullPath(settingsPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await ScriptFiles.UpdateIniValuesAsync(path, "SET", updates,
             cancellationToken).ConfigureAwait(false);
+        return true;
     }
 }

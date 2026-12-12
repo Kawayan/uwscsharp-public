@@ -320,6 +320,25 @@ internal static class WindowSettingsVerification
             }
 
             checks.Add("editing-blocked-during-playback-and-restored-afterwards");
+
+            bool newTopmost = !saved.StayOnTop;
+            await Modal(async dialog =>
+            {
+                await new ApplicationWindowSettings(saved.StayOnTop,
+                    new ScriptDialogFont("Consolas", 13),
+                    new ApplicationWindowSize(842, 570),
+                    new ApplicationWindowSize(701, 405)).SaveAsync(path);
+                Choice(dialog).IsChecked = newTopmost;
+                ClickSave(dialog);
+                await WaitUntil(() => !dialog.IsVisible);
+            });
+            saved = await ApplicationWindowSettings.LoadAsync(path);
+            Require(saved.StayOnTop == newTopmost && IsTopmost(main) == newTopmost
+                && saved.DialogFont is { Family: "Consolas", SizePoints: 13 }
+                && saved.MainSize is { WidthPixels: 842, HeightPixels: 570 }
+                && saved.StopSize is { WidthPixels: 701, HeightPixels: 405 },
+                "最前面設定の変更時に別の書き込みによるフォントと寸法の更新を保持");
+            checks.Add("window-settings-save-preserves-external-edits");
         }
         catch (Exception failure)
         {

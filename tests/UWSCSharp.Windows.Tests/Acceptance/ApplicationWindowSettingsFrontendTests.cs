@@ -123,7 +123,7 @@ public sealed class ApplicationWindowSettingsFrontendTests(ITestOutputHelper out
                 {
                     var title = new StringBuilder(128);
                     Native.GetWindowTextW(window, title, title.Capacity);
-                    if (title.ToString() == "UWSC#（記録・一時停止 試作版）")
+                    if (title.ToString() == "UWSC#")
                     {
                         found = window;
                         return false;
