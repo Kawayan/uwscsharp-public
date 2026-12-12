@@ -744,9 +744,30 @@ public sealed class HtmlDocumentInteropTests
         Assert.Equal(ValueKind.Object, frame.Kind);
     }
 
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task IeGetFrameReportsBothFailuresWhenCleanupOfMatchingFrameAlsoFails()
+    {
+        var runtime = new DeepFrameRuntime(8, failuresOnRelease: new HashSet<int> { 3, 4 });
+        await using var session = new ComSession(runtime);
+        Value root = await session.CreateAsync("fixture", false, default);
+
+        AggregateException error = await Assert.ThrowsAsync<AggregateException>(() =>
+            session.GetHtmlFrameAsync(new CallArguments([root, Value.Numeric(4)]),
+                default).AsTask());
+
+        Assert.Equal([3, 2, 1, 4], runtime.Released);
+        Assert.Equal("release frame-3", Assert.Single(error.InnerExceptions).Message);
+        var secondary = Assert.IsType<AggregateException>(error.Data["UWSCSharp.CleanupErrors"]);
+        Assert.Equal("release frame-4", Assert.Single(secondary.InnerExceptions).Message);
+        Value frame = await session.GetHtmlFrameAsync(
+            new CallArguments([root, Value.Numeric(4)]), default);
+        Assert.Equal(ValueKind.Object, frame.Kind);
+    }
+
     private sealed class DeepFrameRuntime(int depth,
         CancellationTokenSource? cancellation = null, bool cancelOnName = false,
-        bool cancelOnRelease = false) : IComRuntime
+        bool cancelOnRelease = false, HashSet<int>? failuresOnRelease = null) : IComRuntime
     {
         private sealed record Frame(int Depth);
 
@@ -763,6 +784,11 @@ public sealed class HtmlDocumentInteropTests
             if (cancelOnRelease && level == 3)
             {
                 cancellation?.Cancel();
+            }
+
+            if (failuresOnRelease?.Remove(level) == true)
+            {
+                throw new InvalidOperationException($"release frame-{level}");
             }
         }
 
