@@ -870,7 +870,7 @@ public sealed class RecordingUiRuntimeTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("--verify-runtime", 16, false)]
+    [InlineData("--verify-runtime", 17, false)]
     [InlineData("--verify-recording-os", 4, true)]
     [InlineData("--verify-tray", 10, true)]
     public async Task WpfRuntimeVerifiesRecordingFailureAndRecovery(

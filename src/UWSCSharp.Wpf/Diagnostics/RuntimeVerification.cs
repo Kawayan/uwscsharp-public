@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -120,6 +121,8 @@ internal static class RuntimeVerification
             checks.Add("native-hooks-and-raw-input-start-stop-three-times");
             await RecordingUiVerification.VerifyAsync(checks);
             await InputCleanupUiVerification.VerifyAsync(checks);
+            VerifyEditorFileFailures(directory);
+            checks.Add("editor-load-and-save-failures-preserve-draft-and-path");
             var hotkeyErrors = new List<Exception>();
             var hotkeyWindow = new MainWindow(false, reportError: hotkeyErrors.Add);
             try
@@ -202,6 +205,52 @@ internal static class RuntimeVerification
         }
 
         return addresses[0];
+    }
+
+    private static void VerifyEditorFileFailures(string directory)
+    {
+        const string saved = "PRINT \"保存済みの原稿\"";
+        const string draft = "PRINT \"編集中の原稿\"";
+        string script = Path.Combine(directory, "editor-save.uws");
+        string invalid = Path.Combine(directory, "editor-invalid.uws");
+        File.WriteAllText(script, saved, Encoding.UTF8);
+        File.WriteAllBytes(invalid, [0xef, 0xbb, 0xbf, 0xc3]);
+        byte[] previous = File.ReadAllBytes(script);
+        var errors = new List<Exception>();
+        var window = new MainWindow(false, confirmDiscard: () => true, reportError: errors.Add);
+        var editor = new MainWindow.RecordingVerificationAccess(window);
+        try
+        {
+            Require(window.OpenInteractiveLaunch(script), "編集の基準ファイルを読み込む");
+            editor.SetSource(draft);
+            var baseline = Snapshot();
+            Require(!window.OpenInteractiveLaunch(invalid)
+                && errors is [DecoderFallbackException]
+                && editor.Status == "エラー"
+                && Snapshot() == baseline, "読み込み失敗時に未保存の原稿とファイル名を保持");
+
+            using (FileStream locked = File.Open(script, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Expect<IOException>(() => editor.SaveScript(script));
+                Require(Snapshot() == baseline, "置換失敗時に編集状態を保持");
+            }
+
+            Require(File.ReadAllBytes(script).SequenceEqual(previous)
+                && Directory.GetFiles(directory, "editor-save.uws.*.tmp").Length == 0,
+                "保存失敗時に元のファイルを保持し、一時ファイルを削除");
+            editor.SaveScript(script);
+            Require(Source.ReadFile(script) == draft && editor.Source == draft
+                && editor.ScriptPath == script && !editor.IsModified,
+                "ロック解除後は原稿を再保存して変更済みの状態を解除");
+        }
+        finally
+        {
+            editor.DiscardDraft();
+            window.Close();
+        }
+
+        (string, string?, bool, string) Snapshot() =>
+            (editor.Source, editor.ScriptPath, editor.IsModified, window.FileLabel.Text);
     }
 
     private static void Expect<T>(Action action) where T : Exception
